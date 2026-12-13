@@ -1,11 +1,11 @@
 # Documentation index
 
-> Status: current for the v0.3.0 lean closure
-> Last verified: 2026-11-24
+> Status: current for the v0.3.1 lean closure
+> Last verified: 2026-12-13
 > Owner: single maintainer, @jitwark
 > Source of truth: `STATUS.md` for current measured state, `docs/scanner/programme-status.md` for scanner delivery evidence
 
-This index covers the documentation for the shipped `v0.3.0` product: the `@hub/scanner-core`
+This index covers the documentation for the shipped `v0.3.1` product: the `@hub/scanner-core`
 analysis core, the `sfscanner` CLI and `sfscanner-mcp` server, and the static workflow hub.
 Current measured figures — corpus size, scan results, export footprint — belong to `STATUS.md`
 and are bound to `data/stats.json`, `data/analytics.json`, and

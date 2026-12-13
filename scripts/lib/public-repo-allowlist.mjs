@@ -44,7 +44,6 @@ export const DEFAULT_PUBLIC_EXCLUSIONS = Object.freeze([
   'pipeline/__fixtures__/make-entry.d.ts',
   // Acquisition/evaluation reports are internal run output, not public source.
   'pipeline/reports',
-  'scripts/firebase-preview-config.test.mjs',
   'scripts/lib/firebase-preview.mjs',
   'scripts/lib/firebase-preview.test.mjs',
   'app/app/page.test.tsx',

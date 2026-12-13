@@ -4,11 +4,38 @@ All notable changes to n8n SecureFlow — the scanner, the CLI, the catalogue si
 pipeline that builds it.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-The published release in this repository is [v0.3.0](https://github.com/jitwark/n8n-Secureflow/releases/tag/v0.3.0).
+The published release in this repository is [v0.3.1](https://github.com/jitwark/n8n-Secureflow/releases/tag/v0.3.1).
 See [programme status](docs/scanner/programme-status.md) for verified delivery and coverage limits.
 
 Entries are grouped by observable behavior. Historical audit IDs are retained as
 evidence labels; the private audit records are not part of the public repository.
+
+## [0.3.1] — 2026-11-24
+
+A live-data and trust revamp on top of the v0.3.0 lean closure. No product line was added or
+retired: the shipped scanner core, CLI, MCP server and static hub keep their shape.
+
+### Changed
+
+- **The catalogue was rescanned with `standard@3.0.0`**, so the published security grade on every
+  entry comes from the admitted default profile rather than the retained v2 baseline.
+- **Workflow pages auto-load their interactive canvas** — zoom, pan, fit-to-screen, jump to the
+  trigger, toggle sticky notes, and inspect any node's connections without importing into n8n.
+- **Repository and site URLs moved to `jitwark/n8n-Secureflow`** across README, package metadata,
+  workflow badges and generated references. The site is served from GitHub Pages.
+- **Firebase Hosting is retired.** The published site is a GitHub Pages deployment of the same
+  static export.
+- **Trust pages revamped** (`/about/`, `/privacy/`, `/terms/`, `/takedown/`, `/sources/`), and the
+  home page re-focused on the scanner rather than the catalogue.
+- **Adversarial review fixes**: the CI 250-line source cap, an abort-safe bounded chart-pack cache,
+  and copy precision on the affected pages.
+
+### Removed
+
+- `firebase.json`, `.firebaserc.example` and the configuration test that read them.
+
+The `v0.3.0` release artifacts and their measured figures are unchanged: this release adds live
+catalogue data and presentation work, not a new engine version.
 
 ## [0.3.0] — 2026-11-24
 

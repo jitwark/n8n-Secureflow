@@ -26,7 +26,7 @@ You don't need to install anything to benefit from n8n-Secureflow. Visit **[jitw
 - **📝 Plain-English Workflow Pages:** Every workflow page gives normal users a readable summary of what the automation does, its integrations, complexity, and live `standard@3.0.0` security findings with clear **Why it matters** and **How to fix it** guidance, plus a verified permalink back to the original upstream source.
 - **🛡️ Zero-Upload Browser Scanner (`/scanner/`):** Paste or drag-and-drop your own n8n workflow JSON to run the full `v0.3` engine locally inside a browser Web Worker — your workflow never leaves your device.
 - **📊 Live Corpus Analytics (`/analytics/`):** Explore real breakdowns of triggers, top integrations, workflow size distributions, and live `standard@3.0.0` security risk grades across the entire catalogue.
-- **⚡ Lightweight & Private:** Pure static site (**33.36 MiB** across 755 files using SHA-256-verified `.gzbin` buckets), dark/light themes, mobile-ready, zero cookies, and zero tracking.
+- **⚡ Lightweight & Private:** Pure static site (**32.16 MiB** across 755 files using SHA-256-verified `.gzbin` buckets), dark/light themes, mobile-ready, zero cookies, and zero tracking.
 
 ---
 
@@ -35,8 +35,8 @@ You don't need to install anything to benefit from n8n-Secureflow. Visit **[jitw
 | Product | Package | What You Get |
 | --- | --- | --- |
 | 🧠 Analysis core | `@hub/scanner-core` | Pure TypeScript deterministic engine with zero Node built-ins — identical results in browser, CLI, CI, and MCP. |
-| ⌨️ CLI + MCP | `sfscanner` | `sfscanner` & `sfscanner-mcp` binaries on npm. **1.08 MiB** unpacked, 0 moderate+ audit vulnerabilities. |
-| 🌐 Static hub | `@hub/app` | Fast Next.js static export (**33.36 MiB** across 755 files against a 35 MiB ceiling) with browser scanner + interactive canvases. |
+| ⌨️ CLI + MCP | `sfscanner` | `sfscanner` & `sfscanner-mcp` binaries on npm. **1.07 MiB** unpacked, 0 moderate+ audit vulnerabilities. |
+| 🌐 Static hub | `@hub/app` | Fast Next.js static export (**32.16 MiB** across 755 files against a 35 MiB ceiling) with browser scanner + interactive canvases. |
 
 ---
 
