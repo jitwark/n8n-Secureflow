@@ -5,9 +5,13 @@ import type { AnalyzerContextV2, CapabilityCandidateV2, FindingCandidateV2, Safe
 import type { SourceMemberRefV2 } from '../../source/source-types';
 import type { SecurityNodeV2, SemanticFieldV2 } from '../../workflow-v2/security-workflow';
 import { expressionIslands } from './expression-islands';
+import { isCodeNodeType } from '../../policy/node-type-catalog';
 import {
   CONSTRUCTOR_NAME, ENV_ROOTS, EVAL_NAME, FUNCTION_NAME, GLOBAL_ROOTS, MODULES,
-  PROCESS_NAME, PROCESS_SINKS, REQUIRE_NAME, hit,
+  PROCESS_NAME, PROCESS_SINKS, REQUIRE_NAME,
+} from './expression-escape-names';
+import {
+  hit,
   scanParsedExpressionAst, sortHits, type Ast, type ExpressionIndicatorHit,
 } from './expression-escape-ast';
 
@@ -21,7 +25,6 @@ export const MAX_EXPRESSION_FINDINGS_PER_SOURCE = 10;
 
 const DEFAULT_MAX_NODES = 250_000;
 const DEFAULT_MAX_TOKENS = 100_000;
-const CODE_NODE_TYPES = new Set(['n8n-nodes-base.code', 'n8n-nodes-base.function', 'n8n-nodes-base.functionItem']);
 const REGEX_AFTER = new Set(['return', 'throw', 'case', 'delete', 'void', 'typeof', 'new', 'in', 'of', 'yield', 'await', 'else', 'do']);
 
 /** Scan one parameter string for expression sandbox escapes and env/secrets exposure. */
@@ -128,7 +131,7 @@ function parseExpressionBody(body: string): { root?: Ast; offset: number } {
 }
 
 function collectStringParameters(node: SecurityNodeV2, maxDepth: number, maxLeaves: number): Array<{ value: string; occurrences: readonly SourceMemberRefV2[] }> {
-  const isCodeNode = CODE_NODE_TYPES.has(node.type);
+  const isCodeNode = isCodeNodeType(node.type);
   const stack: Array<{ field: SemanticFieldV2; depth: number }> = [];
   for (let i = node.parameters.length - 1; i >= 0; i -= 1) stack.push({ field: node.parameters[i]!, depth: 0 });
   const out: Array<{ value: string; occurrences: readonly SourceMemberRefV2[] }> = [];

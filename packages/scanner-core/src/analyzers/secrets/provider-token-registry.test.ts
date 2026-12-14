@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { classifySecretValue } from '../../secret-classifier';
+import { classifierPattern } from '../../provider-token-patterns';
 import {
   classifyProviderToken,
   PROVIDER_TOKEN_GRAMMARS_V2,
+  selectProviderMatch,
+  staticPrefixLength,
 } from './provider-token-registry';
 
 // Synthetic compact-token shape only; scanner matching treats ghs_ values as opaque.
@@ -162,5 +165,58 @@ describe('provider token grammar registry', () => {
 
     const shortGitHubLookalike = `ghp_${'A'.repeat(12)}`;
     expect(classifyProviderToken(shortGitHubLookalike)).toBeUndefined();
+  });
+});
+
+describe('overlapping grammar resolution', () => {
+  it('measures the literal prefix a grammar starts with', () => {
+    expect(staticPrefixLength('Bearer[ \t]+[A-Za-z0-9._~+/=-]{8,}')).toBe('Bearer'.length);
+    expect(staticPrefixLength('sk-(?!ant-)[A-Za-z0-9_-]{20,}')).toBe('sk-'.length);
+    expect(staticPrefixLength('(?:AKIA|ASIA)[0-9A-Z]{16}')).toBe(0);
+    expect(staticPrefixLength('')).toBe(0);
+  });
+
+  it('prefers the longest static prefix and never returns undefined for a non-empty match set', () => {
+    const prefixes = new Map([['short', 0], ['long', 6], ['medium', 3]]);
+    expect(selectProviderMatch(['short', 'long', 'medium'], prefixes)).toBe('long');
+    expect(selectProviderMatch(['short'], prefixes)).toBe('short');
+    expect(selectProviderMatch([], prefixes)).toBeUndefined();
+  });
+
+  it('breaks an exact prefix tie by ascending kind, independent of input order', () => {
+    const prefixes = new Map([['zeta', 4], ['alpha', 4], ['mu', 4]]);
+    expect(selectProviderMatch(['zeta', 'alpha', 'mu'], prefixes)).toBe('alpha');
+    expect(selectProviderMatch(['mu', 'zeta', 'alpha'], prefixes)).toBe('alpha');
+    expect(selectProviderMatch(['alpha', 'zeta', 'mu'], prefixes)).toBe('alpha');
+  });
+
+  it('resolves an overlapping match deterministically instead of dropping it', () => {
+    // Two grammars that would both match the same value: the longer literal prefix must win and
+    // the answer must not change between calls. This is the regression the registry used to fail
+    // open on by returning `undefined` for any second match.
+    const classified = PROVIDER_TOKEN_GRAMMARS_V2.filter((entry) => entry.surfaces.includes('classify'));
+    const prefixes = new Map(classified.map((entry) => [entry.kind, staticPrefixLength(entry.body)] as const));
+    const kinds = classified.slice(0, 3).map((entry) => entry.kind);
+    const first = selectProviderMatch(kinds, prefixes);
+    expect(first).toBeDefined();
+    expect(Array.from({ length: 20 }, () => selectProviderMatch(kinds, prefixes))).toEqual(
+      Array.from({ length: 20 }, () => first),
+    );
+  });
+
+  it('guards against a future grammar whose canary another grammar also claims', () => {
+    // Not an assertion about today's behaviour but a tripwire: adding an overlapping grammar is a
+    // reviewed decision, and this fails so it cannot land silently.
+    const classified = PROVIDER_TOKEN_GRAMMARS_V2.filter((entry) => entry.surfaces.includes('classify'));
+    const offenders: string[] = [];
+    for (const owner of classified) {
+      const positive = owner.canary?.positive;
+      if (typeof positive !== 'string' || positive.length === 0) continue;
+      for (const other of classified) {
+        if (other.kind === owner.kind) continue;
+        if (classifierPattern(other).test(positive)) offenders.push(`${owner.kind} canary also matches ${other.kind}`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

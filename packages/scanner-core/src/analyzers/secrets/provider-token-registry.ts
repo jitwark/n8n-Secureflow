@@ -24,9 +24,40 @@ export const PROVIDER_TOKEN_GRAMMARS_V2 = Object.freeze(
   PROVIDER_TOKEN_PATTERNS.map(freezeGrammar),
 );
 
+const REGEX_META = new Set(['\\', '^', '$', '.', '|', '?', '*', '+', '(', ')', '[', ']', '{', '}']);
+
 const classifiedGrammars = PROVIDER_TOKEN_GRAMMARS_V2
   .filter((entry) => entry.surfaces.includes('classify'))
-  .map((entry) => ({ kind: entry.kind, pattern: classifierPattern(entry) }));
+  .map((entry) => ({ kind: entry.kind, pattern: classifierPattern(entry), prefixLength: staticPrefixLength(entry.body) }));
+
+const PREFIX_LENGTH_BY_KIND: ReadonlyMap<string, number> = new Map(
+  classifiedGrammars.map((grammar) => [grammar.kind, grammar.prefixLength] as const),
+);
+
+export function staticPrefixLength(body: string): number {
+  let index = 0;
+  while (index < body.length && !REGEX_META.has(body[index]!)) index += 1;
+  return index;
+}
+
+/**
+ * Deterministic winner among overlapping grammars. Longest static prefix wins; an exact tie is
+ * broken by ascending `kind`, which is a plain code-unit comparison so the result cannot depend on
+ * locale, grammar order, or the iteration order of a `Set`/`Map`.
+ */
+export function selectProviderMatch(
+  kinds: readonly string[],
+  prefixLengthByKind: ReadonlyMap<string, number>,
+): string | undefined {
+  let winner: string | undefined;
+  for (const kind of kinds) {
+    if (winner === undefined) { winner = kind; continue; }
+    const candidatePrefix = prefixLengthByKind.get(kind) ?? 0;
+    const winnerPrefix = prefixLengthByKind.get(winner) ?? 0;
+    if (candidatePrefix > winnerPrefix || (candidatePrefix === winnerPrefix && kind < winner)) winner = kind;
+  }
+  return winner;
+}
 
 /** Return a provider label only when the entire value (or one reviewed wrapper) matches. */
 export function classifyProviderToken(value: unknown): ProviderTokenClassification | undefined {
@@ -45,11 +76,7 @@ export function classifyProviderToken(value: unknown): ProviderTokenClassificati
 }
 
 function matchClassifiedGrammar(value: string): string | undefined {
-  let matched: string | undefined;
-  for (const grammar of classifiedGrammars) {
-    if (!grammar.pattern.test(value)) continue;
-    if (matched !== undefined) return undefined;
-    matched = grammar.kind;
-  }
-  return matched;
+  const matches: string[] = [];
+  for (const grammar of classifiedGrammars) if (grammar.pattern.test(value)) matches.push(grammar.kind);
+  return selectProviderMatch(matches, PREFIX_LENGTH_BY_KIND);
 }

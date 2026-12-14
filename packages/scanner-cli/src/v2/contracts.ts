@@ -70,7 +70,7 @@ export function isAdmittedProfileSpecifierV2(value: unknown): value is string {
 }
 export const BUILTIN_AUTHORITIES_V2 = Object.freeze({
   profile: ADMITTED_PROFILE_V2,
-  rules: Object.freeze({ id: 'scanner-core-builtins', version: '2.0.0', digest: '2fe4e21d885542c0716599c95f34abdc12eaa1ce652791d871a73521f5fc6257', signatureStatus: 'VERIFIED' as const }),
+  rules: Object.freeze({ id: 'scanner-core-builtins', version: '2.0.0', digest: 'df7c57192734523f69728a3639a12a0bc04e5cc7382fa3c3407a0e1715eb9c2c', signatureStatus: 'VERIFIED' as const }),
   semantics: Object.freeze({ id: 'scanner-core-builtins', version: '2.2.0', digest: '58419339dcf99ed398d2955282662e6f6d37208f62393cafb56818d4a38182d7' }),
   limits: Object.freeze({ schemaVersion: 'scanner-limits-v2' as const, digest: 'fca787753ca88f71cf0d174427f4ac730a7aef1c823aaf73aa1ea72af92b4077' }),
 });

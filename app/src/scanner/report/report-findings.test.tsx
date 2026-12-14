@@ -94,7 +94,8 @@ describe('ReportFindings', () => {
     render(<ReportFindings scan={completeScan(Array.from({ length: 25 }, (_, index) => finding(index)))} />);
 
     expect(screen.getAllByRole('article')).toHaveLength(20);
-    expect(screen.getByRole('status').textContent).toContain('Showing 20 of 25 findings');
+    expect(screen.getByRole('status').textContent).toContain('Showing 20 of 25 matching findings');
+    expect(screen.getByRole('status').textContent).toContain('of 25 total');
     expect(screen.getByRole('status').textContent).toContain('5 more findings available');
     expect(screen.getByRole('button', { name: /Show more findings/ })).toBeTruthy();
   });
@@ -120,26 +121,46 @@ describe('ReportFindings', () => {
     expect(screen.getAllByRole('article')).toHaveLength(3);
     expect(screen.getByText('INFO finding 25')).toBeTruthy();
     expect(screen.queryByText('LOW finding 24')).toBeNull();
-    expect(screen.getByRole('status').textContent).toContain('Showing 3 of 28 findings');
+    expect(screen.getByRole('status').textContent).toContain('Showing 3 of 3 matching findings with filters applied');
+    // The count now reports what matched, not the whole scan: claiming "3 of 28" would imply 25
+    // findings were hidden by paging when the filter is what excluded them.
+    expect(screen.getByRole('status').textContent).not.toContain('of 28');
   });
 
-  it('keeps priority findings visible and ahead of filterable findings', () => {
+  it('applies the severity filter to priority findings instead of pinning them above it', () => {
     const findings = [finding(0, 'CRITICAL'), finding(1, 'HIGH'), ...Array.from({ length: 25 }, (_, index) => finding(index + 2))];
     render(<ReportFindings scan={completeScan(findings)} />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter findings by severity' }), { target: { value: 'INFO' } });
 
+    // Selecting INFO used to leave the two priority cards on screen and show an empty "other"
+    // section, which made the control look broken. The filter now covers every finding.
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    expect(screen.getByRole('status').textContent).toContain('No findings match these filters');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear finding filters' }));
     const cards = screen.getAllByRole('article');
-    expect(cards).toHaveLength(2);
     expect(cards[0].querySelector('h3')?.textContent).toBe('CRITICAL finding 0');
     expect(cards[1].querySelector('h3')?.textContent).toBe('HIGH finding 1');
-    expect(screen.getByRole('status').textContent).toContain('priority findings remain visible');
+  });
+
+  it('filters by confidence, which the report previously could not do at all', () => {
+    const findings = [
+      { ...finding(0, 'HIGH'), confidence: 'HIGH' as const },
+      { ...finding(1, 'HIGH'), confidence: 'LOW' as const },
+    ];
+    render(<ReportFindings scan={completeScan(findings)} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter findings by confidence' }), { target: { value: 'LOW' } });
+
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByText('HIGH finding 1')).toBeTruthy();
+    expect(screen.queryByText('HIGH finding 0')).toBeNull();
   });
 
   it('places priority cards before secondary filters and scanner authority details', () => {
     render(<ReportFindings scan={completeScan([finding(0, 'CRITICAL'), finding(1, 'LOW')])} />);
 
     const priorityCard = screen.getAllByRole('article')[0];
-    const filterHeading = screen.getByRole('heading', { name: 'Filter other findings' });
+    const filterHeading = screen.getByRole('heading', { name: 'Filter findings' });
     const trustHeading = screen.getByRole('heading', { name: 'How to read this result' });
     expect(priorityCard.compareDocumentPosition(filterHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorityCard.compareDocumentPosition(trustHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

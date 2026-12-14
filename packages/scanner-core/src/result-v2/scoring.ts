@@ -55,6 +55,21 @@ export function scoreFindingsV2(findings: readonly FindingV2[], complexity: Work
   }
 }
 
+/**
+ * Recomputes the assessment for an already-filtered finding list.
+ *
+ * Callers that drop or re-key findings (severity filters, baselines, baseline suppression) need a
+ * fresh assessment. This is the single supported entry point for that, and it delegates to
+ * `scoreFindingsV2` so the weights, severity floors, diminishing returns, complexity weighting, and
+ * input validation stay in exactly one place.
+ */
+export function recomputeAssessmentFromFindingsV2(
+  findings: readonly FindingV2[],
+  complexity: WorkflowComplexity,
+): AssessmentV2 {
+  return scoreFindingsV2(findings, complexity);
+}
+
 function readFinding(value: unknown, index: number): PreparedFinding {
   const item = closed(value, FINDING_KEYS, `findings[${index}]`);
   digest(item.findingId, 'findingId'); idText(item.ruleId, 'ruleId'); idText(item.ruleRevision, 'ruleRevision'); idText(item.remediationId, 'remediationId');

@@ -105,6 +105,31 @@
       "types": "./src/policy/rule-catalog.ts",
       "import": "./src/policy/rule-catalog.ts"
     },
+    "./policy/rule-metadata": {
+      "types": "./src/policy/rule-metadata.ts",
+      "import": "./src/policy/rule-metadata.ts",
+      "default": "./src/policy/rule-metadata.ts"
+    },
+    "./policy/node-type-catalog": {
+      "types": "./src/policy/node-type-catalog.ts",
+      "import": "./src/policy/node-type-catalog.ts",
+      "default": "./src/policy/node-type-catalog.ts"
+    },
+    "./policy/profile-severity-overlay": {
+      "types": "./src/policy/profile-severity-overlay.ts",
+      "import": "./src/policy/profile-severity-overlay.ts",
+      "default": "./src/policy/profile-severity-overlay.ts"
+    },
+    "./result-v2/scoring": {
+      "types": "./src/result-v2/scoring.ts",
+      "import": "./src/result-v2/scoring.ts",
+      "default": "./src/result-v2/scoring.ts"
+    },
+    "./remediation/fix-planner": {
+      "types": "./src/remediation/fix-planner.ts",
+      "import": "./src/remediation/fix-planner.ts",
+      "default": "./src/remediation/fix-planner.ts"
+    },
     "./provider-token-patterns": {
       "types": "./src/provider-token-patterns.ts",
       "import": "./src/provider-token-patterns.ts"

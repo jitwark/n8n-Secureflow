@@ -4,6 +4,7 @@ import type { AnalysisDiagnostic, ScanFinding } from '../../policy/policy';
 import { nodeFinding } from '../../policy/policy-helpers';
 import { buildAiCapabilityGraph } from './ai-capability-graph';
 import { isCataloguedHumanGate } from './human-gate-catalog';
+import { gatesReachableFromTaintSources } from './gate-reachability';
 import { createTaintState, isTainted, orderedTaintLabels, type TaintState } from '../taint/taint-lattice';
 import { incomingTaintFrom, type TaintPropagationResult } from '../taint/taint-propagation';
 import { evaluateAiAgentEgress, type AiAgentEgressOptions } from './ai-egress-analysis';
@@ -54,6 +55,11 @@ export function analyzeAiCapabilities(workflow: NormalizedWorkflow, propagation:
   if (dominators?.limitExceeded) {
     return { findings: [], diagnostics: [{ code: 'ANALYSIS_LIMIT_EXCEEDED', category: 'LIMIT' }] };
   }
+  // Only a gate a taint source can reach has actually seen the untrusted data the agent acts on.
+  const approvedGates = gatesReachableFromTaintSources(workflow, gateIndexes);
+  if (approvedGates === undefined) {
+    return { findings: [], diagnostics: [{ code: 'ANALYSIS_LIMIT_EXCEEDED', category: 'LIMIT' }] };
+  }
   const findings: ScanFinding[] = [];
   const diagnostics: AnalysisDiagnostic[] = [];
   for (const entry of agents) {
@@ -63,7 +69,7 @@ export function analyzeAiCapabilities(workflow: NormalizedWorkflow, propagation:
     }
     const incoming = incomingTaintFrom(coupling.states, workflow, entry.nodeIndex, 0);
     if (!isTainted(incoming)) continue;
-    if (dominators && gateIndexes.some((gate) => dominates(dominators, gate, entry.nodeIndex))) continue;
+    if (dominators && [...approvedGates].some((gate) => dominates(dominators, gate, entry.nodeIndex))) continue;
     findings.push(ungatedToolFinding(workflow.nodes[entry.nodeIndex], {
       toolCount: entry.toolNodeIndexes.length,
       contextCount: entry.contextNodeIndexes.length,

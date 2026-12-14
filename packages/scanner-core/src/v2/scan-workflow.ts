@@ -43,6 +43,7 @@ import {
 import { classifyBudgetOutcome } from '../workflow-v2/budget-outcomes';
 import { spanLossIsSecurityRequired } from './span-loss-classification';
 import { extractAdmittedBytes } from './scan-request-bytes';
+import { invariantCauseForUnknown, ScannerInvariantError } from './invariant-cause';
 export type ScanWorkflowV2FailureCode = 'UTF8_DECODING_FAILED' | 'INVALID_JSON' | 'MALFORMED_WORKFLOW' | 'WORKFLOW_TOO_LARGE' | 'WORKFLOW_TOO_COMPLEX' | 'INVALID_CONFIG' | 'UNKNOWN_CONFIGURATION_KEY' | 'PROFILE_NOT_ADMITTED' | 'SEMANTIC_CATALOGUE_INVALID' | 'SEMANTIC_CATALOGUE_AMBIGUOUS' | 'RULE_PACK_INVALID' | 'RULE_PACK_UNTRUSTED' | 'TOOL_INVARIANT_FAILED' | 'SERIALIZATION_FAILED' | 'SCAN_TIMEOUT' | 'SCAN_CANCELLED';
 export type ScanWorkflowV2Failure = Readonly<{ ok: false; code: ScanWorkflowV2FailureCode; message: string; cause?: string; errors?: readonly string[] }>;
 export type ScanWorkflowV2Success = Readonly<{ ok: true; result: ScannerResultV2 }>;
@@ -114,7 +115,7 @@ function addDiagnostics(schedule: { executions: readonly CapabilityExecutionV2[]
 function spanLossDiagnostics(usage: SourceSpanUsageV2, manifest: ProfileManifestV2): Readonly<{ diagnostics: readonly AnalysisDiagnosticV2[] }> | ScanWorkflowV2Failure {
   if (usage.omitted === 0) return { diagnostics: [] };
   const outcome = classifyBudgetOutcome({ budget: 'maxStoredSourceSpans', securityRequired: spanLossIsSecurityRequired(manifest) });
-  if (outcome.kind !== 'DIAGNOSTIC') return failure('TOOL_INVARIANT_FAILED', 'Stored-span exhaustion has no diagnostic outcome.');
+  if (outcome.kind !== 'DIAGNOSTIC') return failure('TOOL_INVARIANT_FAILED', 'Stored-span exhaustion has no diagnostic outcome.', 'INVARIANT_SPAN_ACCOUNTING');
   return { diagnostics: [createDiagnostic(outcome.code, 'source-normalization', true)] };
 }
 function limitUsage(limits: ScannerLimitsV2, source: ReadonlySourceDocumentV2, sourceWorkUnits: number, workflow: NormalizedSuccess, findings: number, diagnostics: number, spanUsage: SourceSpanUsageV2) {
@@ -153,7 +154,7 @@ function finalFindings(candidates: readonly CapabilityCandidateV2[], rules: Read
     // boundary already rejects such a finding, so reaching this point is a scanner invariant
     // failure, and silently omitting it would publish a clean-looking result over hidden evidence.
     const resolution = resolveRuleAuthorityV2(rules, item.ruleId);
-    if (!resolution.ok) throw new TypeError('Unadmitted rule at the finding boundary');
+    if (!resolution.ok) throw new ScannerInvariantError('INVARIANT_UNADMITTED_RULE');
     const rule = resolution.rule;
     const body = { ruleId: item.ruleId, ruleRevision: rule.revision, effect: rule.effect, severity: rule.severity, confidence: rule.confidence, evidenceClass: item.evidenceClass, conclusion: item.conclusion, applicability: item.applicability, subject: item.subject, factRefs: [...item.factRefs], traceRefs: [...item.traceRefs], remediationId: rule.remediationId }; const finding = { ...body, findingId: createFindingId(body, { semanticSha256 }) }; output.set(finding.findingId, finding);
   }
@@ -164,7 +165,7 @@ function buildScanContext(input: unknown): ({
   normalized: NormalizedSuccess & { semanticSha256: string }; semanticContext: SemanticContextV2; context: AnalyzerContextV2;
 } | ScanWorkflowV2Failure) {
   const request = prepared(input); if ('ok' in request) return request;
-  if (!authorityIsIntact() || BETA_DEFAULT_PROFILE_MANIFEST.digest !== PROFILE_MANIFEST_DIGEST_V2) return failure('TOOL_INVARIANT_FAILED', 'Scanner built-in authority is inconsistent.');
+  if (!authorityIsIntact() || BETA_DEFAULT_PROFILE_MANIFEST.digest !== PROFILE_MANIFEST_DIGEST_V2) return failure('TOOL_INVARIANT_FAILED', 'Scanner built-in authority is inconsistent.', 'INVARIANT_AUTHORITY_MISMATCH');
   const parsed = parseSourceDocument(request.bytes, request.limits); if (!parsed.ok) return failure(parsed.code, parsed.message, 'cause' in parsed ? parsed.cause : undefined);
   const normalizedResult = normalizeSecurityWorkflow(parsed.document, request.limits); if (!normalizedResult.ok) return failure(normalizedResult.code, normalizedResult.message, 'cause' in normalizedResult ? normalizedResult.cause : undefined);
   const normalized = { ...normalizedResult, semanticSha256: bytesToHex(sha256(canonicalJsonBytes({ workflow: normalizedResult.semanticSha256, target: request.target.contextDigest }))) };
@@ -204,10 +205,10 @@ export function scanWorkflowV2(input: unknown): ScanWorkflowV2Result {
     const assessment = scoreFindingsV2(findings, native.complexity);
     const limits = { schemaVersion: request.limits.schemaVersion, digest: bytesToHex(sha256(canonicalJsonBytes(request.limits))), usage: limitUsage(request.limits, parsed, sourceWorkUnits, normalized, findings.length, completed.diagnostics.length, spanUsage) };
     const composed = composeScannerResultV2({ engine: { id: ADMITTED_ENGINE_ID, version: ADMITTED_ENGINE_VERSION, buildDigest: ENGINE_BUILD_DIGEST_V2 }, input: { rawSha256: parsed.rawSha256, semanticSha256: normalized.semanticSha256, ambiguitySha256: normalized.ambiguitySha256, ambiguityCount: normalized.ambiguityCount, utf8Bytes: parsed.utf8Bytes }, profile: { id: request.manifest.id, version: request.manifest.version }, ruleset: { ...BUILTIN_RULESET_AUTHORITY_V2, rules: context.rules.rules }, semantics: BUILTIN_SEMANTICS_AUTHORITY_V2, target: request.target, limits, analysis: { executions: completed.executions, diagnostics: completed.diagnostics, candidates: completed.candidates }, facts: rekeyFacts(semanticContext.facts, normalized.semanticSha256), workflow: native.workflow, assessment, stats: { rejectedCandidates: 0, collapsedCandidates: 0, omittedFindings: completed.candidates.reduce((sum, candidate) => sum + candidate.omitted, 0) } });
-    if (!composed.ok) return failure('TOOL_INVARIANT_FAILED', 'Scanner result composition failed.');
+    if (!composed.ok) return failure('TOOL_INVARIANT_FAILED', 'Scanner result composition failed.', 'INVARIANT_COMPOSE_REJECTED');
     if (composed.result.stats.serializedBytes > request.limits.maxSerializedResultBytes) return failure('WORKFLOW_TOO_COMPLEX', 'Scanner result exceeds the configured serialization limit.', 'SERIALIZED_RESULT_LIMIT');
     return { ok: true, result: composed.result };
-  } catch { return failure('TOOL_INVARIANT_FAILED', 'Scanner encountered an internal invariant failure.'); }
+  } catch (error) { return failure('TOOL_INVARIANT_FAILED', 'Scanner encountered an internal invariant failure.', invariantCauseForUnknown(error)); }
 }
 export type DormantHardenedScanResultV2 = Readonly<{
   ok: true; context: AnalyzerContextV2; candidates: readonly CapabilityCandidateV2[]; byCapability: ReadonlyMap<string, CapabilityCandidateV2>;
@@ -229,7 +230,7 @@ export function scanWorkflowDormantHardenedV2(input: unknown): DormantHardenedSc
       byCapability.set(id, candidate);
     }
     return Object.freeze({ ok: true, context, candidates: Object.freeze(candidates), byCapability });
-  } catch { return failure('TOOL_INVARIANT_FAILED', 'Dormant hardened scan encountered an internal invariant failure.'); }
+  } catch (error) { return failure('TOOL_INVARIANT_FAILED', 'Dormant hardened scan encountered an internal invariant failure.', invariantCauseForUnknown(error)); }
 }
 function awaitableInsights(context: AnalyzerContextV2): { workflow: ScannerResultV2['workflow']; complexity: ScannerResultV2['workflow']['complexity'] } {
   const native = toNativeWorkflow(context); const insights = analyzeWorkflowInsights(native);

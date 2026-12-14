@@ -13,7 +13,8 @@ import { projectBatchV2 } from './json-output';
 import { serializeNdjsonV2 } from './ndjson-output';
 import { renderTableV2 } from './table-output';
 
-type TestLocation = { physicalLocation: { artifactLocation: { uri: string }; region?: Record<string, unknown> } };
+type TestLogicalLocation = { name: string; fullyQualifiedName?: string; kind?: string };
+type TestLocation = { physicalLocation: { artifactLocation: { uri: string }; region?: Record<string, unknown> }; logicalLocations?: TestLogicalLocation[] };
 type TestCodeFlow = { threadFlows: Array<{ locations: Array<{ location: TestLocation }> }> };
 type TestResult = {
   ruleId: string; level: string; message: { text: string };
@@ -94,7 +95,7 @@ describe('sarif-output core and schema', () => {
     expect(log.$schema).toContain('sarif-2.1.0');
     const run = log.runs[0] as unknown as TestRun;
     expect(run.tool.driver.name).toBe('secureflow-scanner');
-    expect(run.results[0].message.text).toBe('This workflow can execute shell commands.');
+    expect(run.results[0].message.text).toBe('This workflow can execute shell commands. (node safe)');
     expect(run.results[0].locations![0].physicalLocation.artifactLocation.uri).toBe('flow.json');
     expect(run.invocations[0].executionSuccessful).toBe(true);
     expect(Object.isFrozen(log) && Object.isFrozen(log.runs[0])).toBe(true);
@@ -116,7 +117,14 @@ describe('sarif-output core and schema', () => {
   it('validates span coordinates, omits null spans, and rejects malformed spans', () => {
     const resWithNullSpan = baseResult([finding('N8N_CODE_NODE', null)]);
     const log = buildBatchSarifV2([{ label: 'null-span.json', status: 'COMPLETED', result: resWithNullSpan }]);
-    expect((log.runs[0] as unknown as TestRun).results[0].locations).toBeUndefined();
+    // A finding with no physical span still gets a location: Code Scanning drops a result whose
+    // `locations` is missing, so the fallback names the subject instead of the alert disappearing.
+    const fallback = (log.runs[0] as unknown as TestRun).results[0].locations!;
+    expect(fallback).toHaveLength(1);
+    expect(fallback[0].physicalLocation).toBeUndefined();
+    expect(fallback[0].logicalLocations![0].name).toMatch(/^(?:workflow|source|node .+|edge \d+)$/);
+    expect(fallback[0].logicalLocations![0].fullyQualifiedName).toBe(fallback[0].logicalLocations![0].name);
+    expect(fallback[0].logicalLocations![0].kind).toBe('module');
 
     const badSpanResult = { ...baseResult(), findings: [{ ...finding('N8N_EXECUTE_COMMAND'), subject: { kind: 'NODE', node: { ordinal: 0, source: { pointer: '', occurrencePath: [0], astNodeId: digest('a'), span: { start: { line: 0, column: 1, utf16Offset: 0, utf8ByteOffset: 0 }, end: { line: 1, column: 2, utf16Offset: 1, utf8ByteOffset: 1 } } }, identityDigest: digest('b') } } }] };
     expect(() => buildBatchSarifV2([{ label: 'bad.json', status: 'COMPLETED', result: badSpanResult as unknown as ScannerResultV2 }])).toThrow(TypeError);
@@ -163,13 +171,17 @@ describe('sarif-output core and schema', () => {
       items: [{ label: 'src', status: 'COMPLETED', result: baseResult([f]) }],
       selectionRoot: 'src',
     });
-    expect((exactRoot.runs[0] as unknown as TestRun).results[0].locations).toBeUndefined();
+    const exactRootLocations = (exactRoot.runs[0] as unknown as TestRun).results[0].locations!;
+    expect(exactRootLocations[0].physicalLocation).toBeUndefined();
+    expect(exactRootLocations[0].logicalLocations![0].name).toMatch(/^(?:workflow|source|node .+|edge \d+)$/);
 
     const outside = buildBatchSarifV2({
       items: [{ label: 'other/workflow.json', status: 'COMPLETED', result: baseResult([f]) }],
       selectionRoot: 'src',
     });
-    expect((outside.runs[0] as unknown as TestRun).results[0].locations).toBeUndefined();
+    const outsideLocations = (outside.runs[0] as unknown as TestRun).results[0].locations!;
+    expect(outsideLocations[0].physicalLocation).toBeUndefined();
+    expect(outsideLocations[0].logicalLocations![0].name).toMatch(/^(?:workflow|source|node .+|edge \d+)$/);
   });
 
   it('reconciles finding metadata and rejects forged rule metadata', () => {

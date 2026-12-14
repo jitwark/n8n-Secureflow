@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Check, Clipboard, Download } from 'lucide-react';
 import type { ScanWorkflowResult } from '../engine';
 import { buildExportReport, buildSarifReport } from './report-export';
+import { buildMarkdownReport } from './report-markdown';
 
 type ReportExportActionsProps = { scan: ScanWorkflowResult };
 
@@ -40,6 +41,24 @@ export function ReportExportActions({ scan }: ReportExportActionsProps) {
     URL.revokeObjectURL(blobUrl);
   }
 
+  async function copyMarkdown() {
+    try {
+      await navigator.clipboard.writeText(buildMarkdownReport(scan));
+      setCopyState('copied');
+    } catch {
+      setCopyState('error');
+    }
+  }
+
+  function downloadMarkdown() {
+    const blobUrl = URL.createObjectURL(new Blob([buildMarkdownReport(scan)], { type: 'text/markdown' }));
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = 'secureflow-scan-report.md';
+    anchor.click();
+    URL.revokeObjectURL(blobUrl);
+  }
+
   return <>
     <div className="mt-4 flex flex-col gap-2 sm:flex-row">
       <button type="button" onClick={() => void copyReport()} className={actionClass}>
@@ -51,6 +70,12 @@ export function ReportExportActions({ scan }: ReportExportActionsProps) {
       </button>
       <button type="button" onClick={downloadSarif} className={actionClass}>
         <Download className="h-4 w-4 text-accent-text" aria-hidden="true" /><span>Download SARIF 2.1.0</span>
+      </button>
+      <button type="button" onClick={() => void copyMarkdown()} className={actionClass}>
+        <Clipboard className="h-4 w-4 text-accent-text" aria-hidden="true" /><span>Copy Markdown report</span>
+      </button>
+      <button type="button" onClick={downloadMarkdown} className={actionClass}>
+        <Download className="h-4 w-4 text-accent-text" aria-hidden="true" /><span>Download Markdown</span>
       </button>
     </div>
     <p className={`mt-2 min-h-5 font-mono text-xs ${copyState === 'error' ? 'text-sev-critical' : 'text-ink-muted'}`} aria-live="polite">

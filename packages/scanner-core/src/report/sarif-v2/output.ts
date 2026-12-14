@@ -14,6 +14,9 @@ import {
   sameId, SEV_ORDER, subjectKey, subjectSpan, type BatchId, type Bounds, type NotifItem,
 } from './helpers';
 import { getSarifRuleMeta, sarifRuleLookupForProfile, type SarifRuleLookupV2 } from './rule-authority-v2';
+import {
+  SARIF_INFORMATION_URI, logicalLocation, ruleDescriptorProperties, ruleHelpMarkdown, ruleLevel, threadFlowLocation,
+} from './descriptors';
 
 export type SarifLog = Readonly<{ version: '2.1.0'; $schema: string; runs: readonly SarifRun[] }>;
 export type SarifRun = Readonly<{ tool: { driver: Record<string, unknown> }; results: readonly Record<string, unknown>[]; invocations: readonly Record<string, unknown>[]; taxonomies?: readonly Record<string, unknown>[]; properties?: Readonly<Record<string, unknown>> }>;
@@ -22,7 +25,7 @@ export type SarifCoverageOmissionsV2 = Readonly<{
   coverageAnalyzed: number; coverageSeen: number;
 }>;
 export type SarifV2Limits = Readonly<{ maxRules?: number; maxResults?: number; maxNotifications?: number; maxTaxonomies?: number; maxTaxa?: number; maxTags?: number; maxFlows?: number; maxTraceSteps?: number }>;
-export type BatchSarifEnvelopeV2 = Readonly<{ items?: readonly unknown[]; results?: readonly unknown[]; input?: Readonly<{ label: string; uri?: string }>; result?: ScannerResultV2; repositoryRoot?: string; selectionRoot?: string; limits?: SarifV2Limits }>;
+export type BatchSarifEnvelopeV2 = Readonly<{ items?: readonly unknown[]; results?: readonly unknown[]; input?: Readonly<{ label: string; uri?: string }>; result?: ScannerResultV2; repositoryRoot?: string; selectionRoot?: string; limits?: SarifV2Limits; suppressedFindingIds?: readonly string[] }>;
 export type BatchSarifInputV2 = BatchSarifEnvelopeV2 | readonly unknown[];
 
 type CollectedFinding = { finding: FindingV2; uri?: string; traces: Map<string, TraceV2>; stepsLimit?: number };
@@ -48,7 +51,7 @@ const ANALYSIS_STATUS_ORDER: Readonly<Record<string, number>> = { COMPLETE: 0, D
 const CAPABILITY_STATUS_ORDER: Readonly<Record<string, number>> = { COMPLETED: 0, DEGRADED: 1, SKIPPED: 2, FAILED: 3 };
 
 export function buildBatchSarifV2(input: BatchSarifInputV2): SarifLog {
-  const { items, repoRoot, selRoot, limits: inputLimits } = extractItems(input);
+  const { items, repoRoot, selRoot, limits: inputLimits, suppressedFindingIds } = extractItems(input);
   const rawNotifs: NotifItem[] = []; const collected: CollectedFinding[] = []; const unknownRules = new Set<string>();
   let spanLoss = false; let invocationFailed = false; let identity: BatchId | undefined; let limitExceeded = false;
   let ruleLookup: SarifRuleLookupV2 | undefined;
@@ -123,30 +126,31 @@ export function buildBatchSarifV2(input: BatchSarifInputV2): SarifLog {
     taxa: getLimit(inputLimits?.maxTaxa, taxaBudget, FALLBACK.taxa, taxaBudgetSeen), tags: getLimit(inputLimits?.maxTags, 0, FALLBACK.tags, false),
     flows: getLimit(inputLimits?.maxFlows, flowBudget, FALLBACK.flows, flowBudgetSeen), steps: inputLimits?.maxTraceSteps ?? FALLBACK.steps,
   };
+  const suppressedIds = new Set<string>(suppressedFindingIds ?? []);
   const sorted = [...collected].sort((a, b) => (SEV_ORDER[a.finding.severity] ?? 9) - (SEV_ORDER[b.finding.severity] ?? 9) || compareCanonicalStrings(a.finding.ruleId, b.finding.ruleId) || compareCanonicalStrings(subjectKey(a.finding.subject), subjectKey(b.finding.subject)) || compareCanonicalStrings(a.finding.findingId, b.finding.findingId) || compareCanonicalStrings(a.uri ?? '', b.uri ?? ''));
   const admitted = sorted.filter((item) => ruleLookup?.has(item.finding.ruleId) ?? false); const selected = admitted.slice(0, bounds.results); if (selected.length < admitted.length) limitExceeded = true;
   const ruleIdsAll = [...new Set(selected.map((item) => item.finding.ruleId))].sort(compareCanonicalStrings); if (ruleIdsAll.length > bounds.rules) limitExceeded = true;
   const ruleIds = ruleIdsAll.slice(0, bounds.rules); const admittedRules = new Set(ruleIds); const active = selected.filter((item) => admittedRules.has(item.finding.ruleId)); if (active.length < selected.length) limitExceeded = true;
 
   const tagsByRule = new Map<string, readonly string[]>(); const admittedTags = new Set<string>();
-  const rules = ruleIds.map((id) => { const template = getSarifRuleMeta(id)!; const allTags = [...new Set(sarifTagsFor(id) ?? [])].filter((tag) => /^external\/cwe\/cwe-\d{3,4}$/.test(tag) || /^owasp-agentic\/[a-z0-9-]+$/.test(tag)).sort(compareCanonicalStrings); if (allTags.length > bounds.tags) limitExceeded = true; const tags = allTags.slice(0, bounds.tags); tags.forEach((tag) => admittedTags.add(tag)); tagsByRule.set(id, tags); return { id, helpUri: sarifHelpUriFor(id), shortDescription: { text: template.title }, fullDescription: { text: template.explanation }, help: { text: template.remediation }, ...(tags.length ? { properties: { tags } } : {}) }; });
+  const rules = ruleIds.map((id) => { const template = getSarifRuleMeta(id)!; const allTags = [...new Set(sarifTagsFor(id) ?? [])].filter((tag) => /^external\/cwe\/cwe-\d{3,4}$/.test(tag) || /^owasp-agentic\/[a-z0-9-]+$/.test(tag)).sort(compareCanonicalStrings); if (allTags.length > bounds.tags) limitExceeded = true; const tags = allTags.slice(0, bounds.tags); tags.forEach((tag) => admittedTags.add(tag)); tagsByRule.set(id, tags); const markdown = ruleHelpMarkdown(id); const descriptorProperties = ruleDescriptorProperties(id, tags); return { id, helpUri: sarifHelpUriFor(id), shortDescription: { text: template.title }, fullDescription: { text: template.explanation }, help: { text: template.remediation, ...(markdown === undefined ? {} : { markdown }) }, defaultConfiguration: { level: ruleLevel(id) }, ...(descriptorProperties === undefined ? {} : { properties: descriptorProperties }) }; });
   const taxonomies: Record<string, unknown>[] = []; const taxRefs = new Set<string>(); const cwe = [...admittedTags].filter((tag) => tag.startsWith('external/cwe/')).sort(compareCanonicalStrings); const owasp = [...admittedTags].filter((tag) => tag.startsWith('owasp-agentic/')).sort(compareCanonicalStrings);
   const cweTags = cwe.slice(0, bounds.taxa); const owaspTags = owasp.slice(0, Math.max(0, bounds.taxa - cweTags.length)); if (cweTags.length < cwe.length || owaspTags.length < owasp.length) limitExceeded = true;
   if (cweTags.length && taxonomies.length < bounds.taxonomies) { taxonomies.push({ name: 'CWE', taxa: cweTags.map((id) => ({ id })) }); cweTags.forEach((id) => taxRefs.add(`CWE\0${id}`)); } else if (cweTags.length) limitExceeded = true;
   if (owaspTags.length && taxonomies.length < bounds.taxonomies) { taxonomies.push({ name: 'OWASP Agentic', taxa: owaspTags.map((id) => ({ id })) }); owaspTags.forEach((id) => taxRefs.add(`OWASP Agentic\0${id}`)); } else if (owaspTags.length) limitExceeded = true;
   let flowCount = 0; let taxaCount = 0;
   const results = active.map(({ finding, uri, traces, stepsLimit }) => {
-    const span = subjectSpan(finding.subject); const location = uri && span ? physical(uri, span) : undefined; if (!location) spanLoss = true; const flows: Record<string, unknown>[] = [];
+    const span = subjectSpan(finding.subject); const location = uri && span ? physical(uri, span) : undefined; if (!location) spanLoss = true; const suppressed = suppressedIds.has(finding.findingId); const flows: Record<string, unknown>[] = [];
     for (const traceId of [...finding.traceRefs].sort(compareCanonicalStrings)) {
       const trace = traces.get(traceId); const steps = trace ? [...trace.steps].sort((a, b) => a.ordinal - b.ordinal) : []; const spans = steps.map((step) => subjectSpan(step.subject));
       const allowedSteps = Math.min(bounds.steps, stepsLimit ?? FALLBACK.steps);
       if (!trace || !steps.length || !uri || spans.some((value) => !value)) { spanLoss = true; continue; }
       if (steps.length > allowedSteps) { spanLoss = true; limitExceeded = true; continue; }
       if (flowCount >= bounds.flows) { limitExceeded = true; continue; }
-      flows.push({ threadFlows: [{ locations: spans.map((value) => ({ location: physical(uri, value!) })) }] }); flowCount += 1;
+      flows.push({ threadFlows: [{ locations: spans.map((value, index) => threadFlowLocation(physical(uri, value!), subjectKey(steps[index]!.subject), steps[index]!.kind, index, spans.length)) }] }); flowCount += 1;
     }
     const template = getSarifRuleMeta(finding.ruleId)!; const available = Math.max(0, bounds.taxa - taxaCount); const allTaxa = (tagsByRule.get(finding.ruleId) ?? []).filter((id) => taxRefs.has(`${id.startsWith('external/cwe/') ? 'CWE' : 'OWASP Agentic'}\0${id}`)); const taxa = allTaxa.slice(0, available).map((id) => ({ toolComponent: { name: id.startsWith('external/cwe/') ? 'CWE' : 'OWASP Agentic' }, id })); if (taxa.length < allTaxa.length) limitExceeded = true; taxaCount += taxa.length;
-    return { ruleId: finding.ruleId, level: LEVELS[finding.severity], message: { text: template.message }, partialFingerprints: { secureflowFindingId: finding.findingId }, properties: { severity: finding.severity, confidence: finding.confidence, effect: finding.effect, evidenceClass: finding.evidenceClass, conclusion: finding.conclusion, applicability: finding.applicability, capabilityId: ruleLookup!.get(finding.ruleId)!.capabilityId }, ...(taxa.length ? { taxa } : {}), ...(location ? { locations: [location] } : {}), ...(flows.length ? { codeFlows: flows } : {}) };
+    return { ruleId: finding.ruleId, level: LEVELS[finding.severity], message: { text: resultMessage(template.message, finding) }, partialFingerprints: { secureflowFindingId: finding.findingId }, properties: { severity: finding.severity, confidence: finding.confidence, effect: finding.effect, evidenceClass: finding.evidenceClass, conclusion: finding.conclusion, applicability: finding.applicability, capabilityId: ruleLookup!.get(finding.ruleId)!.capabilityId }, ...(taxa.length ? { taxa } : {}), locations: [location ?? logicalLocation(resultLabel(finding))], ...(flows.length ? { codeFlows: flows } : {}), ...(suppressed ? { suppressions: [{ kind: 'external' as const, status: 'accepted' as const, justification: 'Suppressed by the reviewed baseline or an inline directive.' }] } : {}) };
   });
   if (spanLoss) rawNotifs.push({ code: 'SOURCE_SPAN_UNAVAILABLE', level: 'warning', locKey: '' });
   if (rawNotifs.length > bounds.notifications) limitExceeded = true;
@@ -171,7 +175,21 @@ export function buildBatchSarifV2(input: BatchSarifInputV2): SarifLog {
     counts: { ...counts },
     omissions,
   } : undefined;
-  return freeze({ version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [{ tool: { driver: { name: identity?.engineId ?? 'secureflow-scanner', version: identity?.engineVersion ?? '2.0.0', rules } }, ...(taxonomies.length ? { taxonomies } : {}), results, invocations: [{ executionSuccessful: !invocationFailed, toolExecutionNotifications: notifications }], ...(secureflow === undefined ? {} : { properties: { secureflow } }) }] });
+  return freeze({ version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [{ tool: { driver: { name: identity?.engineId ?? 'secureflow-scanner', version: identity?.engineVersion ?? '2.0.0', informationUri: SARIF_INFORMATION_URI, rules } }, ...(taxonomies.length ? { taxonomies } : {}), results, invocations: [{ executionSuccessful: !invocationFailed, toolExecutionNotifications: notifications }], ...(secureflow === undefined ? {} : { properties: { secureflow } }) }] });
 }
 export function buildSarifV2(input: BatchSarifInputV2): SarifLog { return buildBatchSarifV2(input); }
+/** A rule message plus the redacted subject it applies to, so an alert reads on its own. */
+function resultMessage(ruleMessage: string, finding: FindingV2): string {
+  return `${ruleMessage} (${resultLabel(finding)})`;
+}
+function resultLabel(finding: FindingV2): string {
+  const subject = finding.subject;
+  if (subject.kind === 'WORKFLOW') return 'workflow';
+  if (subject.kind === 'NODE') return `node ${boundedLabel(subject.node.name ?? subject.node.explicitId ?? 'unknown')}`;
+  if (subject.kind === 'EDGE') return `edge ${subject.edge.ordinal}`;
+  return 'source';
+}
+function boundedLabel(value: string): string {
+  return value.length <= 120 ? value : `${value.slice(0, 117)}...`;
+}
 export function serializeSarifV2(input: BatchSarifInputV2): string { return `${JSON.stringify(buildBatchSarifV2(input), null, 2)}\n`; }

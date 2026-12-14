@@ -1,6 +1,7 @@
-import type { FindingV2, SafeFactV2 } from '@hub/contracts/scanner-v2-evidence';
+﻿import type { FindingV2, SafeFactV2 } from '@hub/contracts/scanner-v2-evidence';
 import { resolveAdmittedProfileManifest } from '../../capabilities/profile-manifest';
-import { V1_EVIDENCE_PROJECTIONS, V1_RULE_REGISTRY, V1_RULE_TEMPLATES } from '../../compat/v1-registry';
+import { V1_EVIDENCE_PROJECTIONS, V1_RULE_REGISTRY } from '../../compat/v1-registry';
+import { CANONICAL_RULE_METADATA_V2 } from '../../policy/rule-metadata';
 import { SAFE_FACT_EVIDENCE_MAPPINGS_V2, TAINTED_RULE_SINK_CLASSES_V1, type SafeFactEvidenceMappingV2 } from '../../facts/safe-fact-registry';
 import { createAdmittedRuleView } from '../../v2/admitted-registry';
 import { inv } from './helpers';
@@ -30,61 +31,23 @@ export type SarifRuleLookupV2 = Readonly<{
   checkFindingAuthority(finding: FindingV2, facts: ReadonlyMap<string, SafeFactV2>): void;
 }>;
 
-const V3_EXTRA_SARIF_META: ReadonlyArray<readonly [string, SarifRuleProseV2]> = [
-  [
-    'EXPRESSION_SANDBOX_ESCAPE',
+/**
+ * Rule prose projected from the one canonical metadata authority. This module used to carry its
+ * own copy of the v3 prose and to re-derive the legacy copy from `V1_RULE_TEMPLATES`, so a wording
+ * change had to be made twice and could disagree between the SARIF file and the CLI report.
+ */
+const ruleProseById: ReadonlyMap<string, SarifRuleProseV2> = new Map(
+  CANONICAL_RULE_METADATA_V2.map((entry): readonly [string, SarifRuleProseV2] => [
+    entry.id,
     Object.freeze({
-      title: 'Expression attempts to escape the n8n sandbox',
-      message: 'This expression references code evaluation, constructor chains, or Node runtime internals.',
-      explanation:
-        'The expression analyzer detected dynamic evaluation, prototype or constructor-chain traversal, or module and process access inside an n8n expression parameter.',
-      remediation: 'Remove dynamic evaluation, constructor escapes, and process or module access from n8n expressions.',
-    }),
-  ],
-  [
-    'EXPRESSION_ENV_EXPOSURE',
-    Object.freeze({
-      title: 'Expression accesses environment variables or runtime secrets',
-      message: 'This expression reads $env, $secrets, or process environment variables directly.',
-      explanation:
-        'The expression analyzer found direct reads of $env, $secrets, or process.env inside an n8n expression parameter rather than managed credential references.',
-      remediation: 'Use managed n8n credentials instead of reading $env, $secrets, or process.env in expressions.',
-    }),
-  ],
-  [
-    'AGENT_EGRESS_UNRESTRICTED',
-    Object.freeze({
-      title: 'AI agent has unrestricted external egress capability',
-      message: 'This AI agent holds unconstrained HTTP or execution tools without strict egress bounds.',
-      explanation:
-        'The agentic-control analyzer determined that an autonomous AI agent is connected to external request or execution tools whose destinations are not restricted or human-gated.',
-      remediation: 'Restrict agent HTTP tool URLs to an approved domain allowlist or add a human approval gate on every path.',
-    }),
-  ],
-  [
-    'UNAUTHENTICATED_TRIGGER_TO_SINK',
-    Object.freeze({
-      title: 'Unauthenticated external trigger reaches a privileged sink',
-      message: 'An unauthenticated inbound trigger reaches a privileged sink without a human gate.',
-      explanation:
-        'Graph reachability analysis found an execution path from an unauthenticated webhook, form, or chat trigger to a command, SQL, file, code, agent, or HTTP sink with no dominating approval gate.',
-      remediation: 'Require authentication on the external trigger or enforce a human-approval gate on every path before the sink.',
-    }),
-  ],
-];
-
-const ruleProseById: ReadonlyMap<string, SarifRuleProseV2> = new Map([
-  ...V1_RULE_TEMPLATES.map((template): readonly [string, SarifRuleProseV2] => [
-    template.ruleId,
-    Object.freeze({
-      title: template.title,
-      explanation: template.explanation,
-      remediation: template.remediation,
-      message: template.message,
+      title: entry.title,
+      explanation: entry.explanation,
+      remediation: entry.remediation,
+      message: entry.messageTemplate,
     }),
   ]),
-  ...V3_EXTRA_SARIF_META,
-]);
+);
+
 
 const mappingsByRuleId: ReadonlyMap<string, SafeFactEvidenceMappingV2> = new Map(
   SAFE_FACT_EVIDENCE_MAPPINGS_V2.map((mapping) => [mapping.ruleId, mapping]),

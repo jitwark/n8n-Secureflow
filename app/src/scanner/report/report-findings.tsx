@@ -14,13 +14,14 @@ import { ReportTrust, scannerRuleReferenceHref } from './report-trust';
 type ReportFindingsProps = { scan: ScanWorkflowResult };
 type FindingSeverityFilter = ScanSeverity | 'ALL';
 type FindingEffectFilter = PolicyEffect | 'ALL';
-type FindingFilters = { severity: FindingSeverityFilter; effect: FindingEffectFilter };
+type FindingConfidenceFilter = 'ALL' | 'HIGH' | 'MEDIUM' | 'LOW';
+type FindingFilters = { severity: FindingSeverityFilter; effect: FindingEffectFilter; confidence: FindingConfidenceFilter };
 type FilterUpdate = FindingFilters | ((current: FindingFilters) => FindingFilters);
 function v2Model(scan: ScanWorkflowResult): ScannerReportModelV2 | undefined {
   const candidate = scan as unknown as Partial<ScannerReportModelV2>;
   return candidate.v2?.schemaVersion === 'scanner-result-v2' ? candidate as ScannerReportModelV2 : undefined;
 }
-const DEFAULT_FILTERS: FindingFilters = { severity: 'ALL', effect: 'ALL' };
+const DEFAULT_FILTERS: FindingFilters = { severity: 'ALL', effect: 'ALL', confidence: 'ALL' };
 const SEVERITIES: ScanSeverity[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'];
 const FINDING_PAGE_SIZE = 20;
 const advisoryExplanation =
@@ -41,26 +42,30 @@ export function ReportFindings({ scan }: ReportFindingsProps) {
   };
 
   const isPriority = (finding: CanonicalScanFinding) => finding.severity === 'CRITICAL' || finding.severity === 'HIGH';
-  const priority = scan.findings.filter(isPriority);
-  const other = scan.findings.filter((finding) => !isPriority(finding)).filter((finding) => {
+  // One pipeline over every finding. The previous version pinned CRITICAL/HIGH above the filters and
+  // filtered only the remainder, so selecting CRITICAL showed an empty list beside a full priority
+  // section — the control looked broken because it was.
+  const matchingFindings = scan.findings.filter((finding) => {
     const severityMatches = filters.severity === 'ALL' || finding.severity === filters.severity;
     const effectMatches = filters.effect === 'ALL' || finding.policyEffect === filters.effect;
-    return severityMatches && effectMatches;
+    const confidenceMatches = filters.confidence === 'ALL' || finding.confidence === filters.confidence;
+    return severityMatches && effectMatches && confidenceMatches;
   });
-  const matchingFindings = [...priority, ...other];
+  const priority = matchingFindings.filter(isPriority);
+  const other = matchingFindings.filter((finding) => !isPriority(finding));
   const visiblePriority = priority.slice(0, displayLimit);
   const visibleOther = other.slice(0, Math.max(displayLimit - visiblePriority.length, 0));
   const visibleFindings = [...visiblePriority, ...visibleOther];
   const remainingFindings = matchingFindings.length - visibleFindings.length;
   const nodes = affectedNodes(matchingFindings);
-  const filtersActive = filters.severity !== 'ALL' || filters.effect !== 'ALL';
+  const filtersActive = filters.severity !== 'ALL' || filters.effect !== 'ALL' || filters.confidence !== 'ALL';
   const emptyScan = scan.findings.length === 0;
-  const noMatches = !emptyScan && filtersActive && other.length === 0;
+  const noMatches = !emptyScan && filtersActive && matchingFindings.length === 0;
   const statusText = emptyScan
     ? emptyFindingsStatus(scan)
-      : noMatches
-      ? `No findings match these filters. ${priority.length > 0 ? `${priority.length} priority ${priority.length === 1 ? 'finding remains' : 'findings remain'} visible.` : 'Clear filters to review the scan results.'}${remainingFindings > 0 ? ` ${remainingFindings} more ${pluralize('finding', remainingFindings)} available; select Show more findings.` : ''}`
-      : `Showing ${visibleFindings.length} of ${scan.findings.length} findings${filtersActive ? ' with filters applied; priority findings remain visible' : ''}.${remainingFindings > 0 ? ` ${remainingFindings} more ${pluralize('finding', remainingFindings)} available; select Show more findings.` : ''}`;
+    : noMatches
+      ? 'No findings match these filters. Clear filters to review every finding.'
+      : `Showing ${visibleFindings.length} of ${matchingFindings.length} matching ${pluralize('finding', matchingFindings.length)}${filtersActive ? ' with filters applied' : ` of ${scan.findings.length} total`}.${remainingFindings > 0 ? ` ${remainingFindings} more ${pluralize('finding', remainingFindings)} available; select Show more findings.` : ''}`;
 
   return <>
     <section aria-labelledby="scanner-findings-heading" className="min-w-0 rounded-panel border border-hairline bg-panel p-4 sm:p-5">
@@ -77,8 +82,8 @@ export function ReportFindings({ scan }: ReportFindingsProps) {
       <p id="scanner-findings-status" className="mt-3 text-xs text-ink-muted" role="status" aria-live="polite">{statusText}</p>
 
       {!emptyScan ? <div className="mt-4 border-t border-hairline pt-4">
-        <h3 className="font-display text-base font-semibold text-ink">Filter other findings</h3>
-        <p className="mt-1 text-xs leading-5 text-ink-muted">Priority findings stay visible. These filters narrow the remaining findings.</p>
+        <h3 className="font-display text-base font-semibold text-ink">Filter findings</h3>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">Severity, effect and confidence narrow every finding in the report.</p>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <div className="min-w-0">
             <label htmlFor="finding-severity-filter" className="font-mono text-2xs font-semibold uppercase tracking-wider text-ink-muted">Severity</label>
@@ -99,6 +104,17 @@ export function ReportFindings({ scan }: ReportFindingsProps) {
               <option value="REPORT_ONLY">Report-only</option>
             </select>
           </div>
+          <div className="min-w-0">
+            <label htmlFor="finding-confidence-filter" className="font-mono text-2xs font-semibold uppercase tracking-wider text-ink-muted">Confidence</label>
+            <select id="finding-confidence-filter" aria-label="Filter findings by confidence" value={filters.confidence}
+              onChange={(event) => setFilters((current) => ({ ...current, confidence: event.target.value as FindingConfidenceFilter }))}
+              className="mt-1 block min-h-11 max-w-full rounded-control border border-hairline bg-raised px-3 text-sm text-ink">
+              <option value="ALL">All confidence levels</option>
+              <option value="HIGH">High</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="LOW">Low</option>
+            </select>
+          </div>
           <button type="button" onClick={() => setFilters(DEFAULT_FILTERS)} disabled={!filtersActive}
             aria-label="Clear finding filters"
             className="inline-flex min-h-11 items-center rounded-control border border-hairline bg-raised px-3 font-mono text-xs font-semibold text-ink transition-all hover:border-accent-border hover:bg-accent-dim disabled:cursor-not-allowed disabled:opacity-40">
@@ -110,7 +126,7 @@ export function ReportFindings({ scan }: ReportFindingsProps) {
       {emptyScan ? <p className="mt-4 rounded-control border border-accent-border/30 bg-accent-dim p-3 text-sm leading-6 text-ink" role="note">
         {emptyFindingsMessage(scan)}
       </p> : noMatches ? <p className="mt-4 rounded-control border border-hairline bg-raised/50 p-3 text-sm leading-6 text-ink" role="note">
-        No filterable findings match these filters. The scan did return findings; priority findings remain visible while you review the filterable findings.
+        No filterable findings match these filters. The scan did return findings; clear the filters to review them.
       </p> : null}
 
       {visibleOther.length > 0 ? <div className="mt-5 border-t border-hairline pt-4">
@@ -196,6 +212,7 @@ function FindingCard({ finding, model }: { finding: CanonicalScanFinding; model?
   return <article className="min-w-0 py-4 first:pt-0 last:pb-0">
     <div className="flex flex-wrap items-center gap-2">
       <SeverityPill severity={finding.severity} />
+      <span className="font-mono text-2xs font-semibold text-ink-muted">{finding.confidence} confidence</span>
       {finding.policyEffect === 'REPORT_ONLY' ? <span className="font-mono text-2xs font-semibold text-accent-text">Advisory finding — did not change risk grade</span> : null}
     </div>
     <h3 className="mt-2 break-words font-display text-base font-semibold text-ink">{safeReportText(finding.title, 180)}</h3>

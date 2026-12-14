@@ -13,21 +13,11 @@ type Binding = { kind: 'STRING'; value: string } | { kind: 'PATH'; parts: string
 type Event = { at: number; value: Binding };
 type Scope = { from: number; to: number; parent?: Scope; children: Scope[]; events: Map<string, Event[]>; varScope: boolean };
 
-export const PROCESS_NAME = 'pro' + 'cess';
-export const EVAL_NAME = 'ev' + 'al';
-export const FUNCTION_NAME = 'Fun' + 'ction';
-export const REQUIRE_NAME = 'req' + 'uire';
-export const CONSTRUCTOR_NAME = 'con' + 'structor';
-export const GLOBAL_ROOTS = new Set(['globalThis', 'global', 'self', 'window']);
-export const ENV_ROOTS = new Set(['$env', '$secrets']);
-export const PROCESS_SINKS = new Set(['mainModule', 'binding', '_linkedBinding', 'dlopen', 'getBuiltinModule', 'exit', 'kill', 'reallyExit', 'abort']);
-export const MODULES: Record<string, 'CHILD_PROCESS' | 'FILESYSTEM' | 'NETWORK'> = { ['child_' + PROCESS_NAME]: 'CHILD_PROCESS', fs: 'FILESYSTEM', 'fs/promises': 'FILESYSTEM', http: 'NETWORK', https: 'NETWORK', net: 'NETWORK', tls: 'NETWORK', dgram: 'NETWORK' };
-const BUILTIN_CTORS = new Set(['Object', 'Array', 'String', 'Number', 'Boolean', 'RegExp', 'Date', 'Promise', 'Error', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Symbol', 'BigInt', 'Proxy', FUNCTION_NAME]);
-const BUILTIN_METHODS = new Set(['filter', 'map', 'reduce', 'reduceRight', 'forEach', 'find', 'findIndex', 'some', 'every', 'flat', 'flatMap', 'sort', 'slice', 'splice', 'concat', 'join', 'at', 'includes', 'indexOf', 'split', 'replace', 'replaceAll', 'trim', 'toLowerCase', 'toUpperCase', 'toString', 'valueOf', 'hasOwnProperty', 'keys', 'values', 'entries', 'assign', 'bind', 'call', 'apply']);
-const LITERAL_TYPES = new Set(['ArrayExpression', 'ObjectExpression', 'Literal', 'TemplateLiteral']);
-const STRING_TIMERS = new Set(['setTimeout', 'setInterval', 'setImmediate']);
-const SCOPE_TYPES = new Set(['BlockStatement', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'CatchClause', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement', 'ClassExpression']);
-const VAR_SCOPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+import {
+  BUILTIN_CTORS, BUILTIN_METHODS, CONSTRUCTOR_NAME, ENV_ROOTS, EVAL_NAME, FUNCTION_NAME, GLOBAL_ROOTS, LITERAL_TYPES,
+  MODULES, PROCESS_NAME, PROCESS_SINKS, PROTO_MARKER, REQUIRE_NAME, SCOPE_TYPES, STRING_TIMERS, VAR_SCOPES,
+  foldCharCodes, foldJoin, isCtorEscape, isEnvPath, isGlobalOrBare, isProcessSink, isPrototypeOfCall, isRequirePath,
+} from './expression-escape-names';
 
 export function scanParsedExpressionAst(root: Ast, baseOffset: number, wrapperOffset: number, forceRecovered: boolean, maxNodes: number): { indicators: ExpressionIndicatorHit[]; nodeLimited: boolean; visitedNodes: number } {
   const collected = collectScopes(root, maxNodes);
@@ -159,15 +149,30 @@ function resolveCall(node: Ast, scope: Scope, at: number, depth: number): Bindin
     if (stmts.length === 1 && stmts[0]?.type === 'ReturnStatement') return resolveBinding(stmts[0].argument, inner, stmts[0].start, depth + 1);
   }
   const calleeBinding = resolveBinding(node.callee, scope, at, depth + 1);
-  if (calleeBinding?.kind === 'FN') return { kind: 'FN' };
   const cp = pathOf(calleeBinding);
+  const synthetic = syntheticString(node, cp, scope, at, depth);
+  if (synthetic !== undefined) return { kind: 'STRING', value: synthetic };
+  if (calleeBinding?.kind === 'FN') return { kind: 'FN' };
   if (cp.length === 2 && cp[0] === 'Reflect' && cp[1] === 'get') {
     const args = astList(node.arguments), prop = resolveString(args[1], scope, at, depth + 1);
     if (prop !== undefined) return resolveMember({ type: 'MemberExpression', start: node.start, end: node.end, object: args[0], property: { type: 'Literal', start: node.start, end: node.end, value: prop }, computed: true }, scope, at, depth + 1);
   }
+  if (isPrototypeOfCall(cp)) return { kind: 'PATH', parts: [PROTO_MARKER] };
   return null;
 }
 
+/** Fold `String.fromCharCode(...)` and `['a','b'].join('')`; bounded by the fold helpers. */
+function syntheticString(node: Ast, cp: string[], scope: Scope, at: number, depth: number): string | undefined {
+  const args = astList(node.arguments), callee = unwrapAst(node.callee);
+  if (cp.length === 2 && cp[0] === 'String' && cp[1] === 'fromCharCode') {
+    return foldCharCodes(args.map((argument) => isAst(argument) && typeof argument.value === 'number' ? argument.value : undefined));
+  }
+  const receiver = unwrapAst(callee?.object);
+  if (idName(callee?.property) !== 'join' || receiver?.type !== 'ArrayExpression') return undefined;
+  const separator = args.length === 0 ? ',' : resolveString(args[0], scope, at, depth + 1);
+  if (separator === undefined) return undefined;
+  return foldJoin(astList(receiver.elements).map((element) => resolveString(element, scope, at, depth + 1)), separator);
+}
 function detect(node: Ast, parent: Ast | undefined, scope: Scope, nested: boolean, inCallee: boolean, inPattern: boolean, base: number, off: number, recovered: boolean): ExpressionIndicatorHit | undefined {
   if (inPattern) return undefined;
   const ps = recovered ? 'RECOVERED' : 'VERIFIED';
@@ -233,11 +238,6 @@ function envTarget(node: Ast, scope: Scope): '$env' | '$secrets' | 'env' | undef
 
 export function sortHits(hits: ExpressionIndicatorHit[]): ExpressionIndicatorHit[] { return hits.sort((a, b) => a.start - b.start || a.end - b.end || (a.ruleId < b.ruleId ? -1 : a.ruleId > b.ruleId ? 1 : 0)); }
 export function hit(ruleId: ExpressionRuleId, indicator: ExpressionIndicatorName, member: string | undefined, node: { start: number; end: number }, base: number, off: number, parseState: 'VERIFIED' | 'RECOVERED'): ExpressionIndicatorHit { const start = Math.max(0, base + node.start - off); return { ruleId, indicator, ...(member === undefined ? {} : { member }), start, end: Math.max(start + 1, base + node.end - off), parseState }; }
-function isCtorEscape(parts: string[]): boolean { return parts.length >= 2 && parts.at(-1) === CONSTRUCTOR_NAME && (parts.at(-2) === CONSTRUCTOR_NAME || parts[0] === '__FN__' || (parts.length === 2 && BUILTIN_CTORS.has(parts[0]!))); }
-function isEnvPath(parts: string[]): boolean { return (parts.length === 2 && parts[0] === PROCESS_NAME && parts[1] === 'env') || (parts.length === 3 && (parts[0] === 'this' || GLOBAL_ROOTS.has(parts[0]!)) && parts[1] === PROCESS_NAME && parts[2] === 'env') || (parts.length === 3 && parts[0] === 'import' && parts[1] === 'meta' && parts[2] === 'env'); }
-function isGlobalOrBare(parts: string[], target: string): boolean { return (parts.length === 1 && parts[0] === target) || (parts.length === 2 && (parts[0] === 'this' || GLOBAL_ROOTS.has(parts[0]!)) && parts[1] === target); }
-function isRequirePath(parts: string[]): boolean { return (parts.length === 1 && parts[0] === REQUIRE_NAME) || (parts.length >= 2 && parts.at(-1) === REQUIRE_NAME && (parts[0] === 'mainModule' || parts[0] === 'module' || parts[0] === 'this' || GLOBAL_ROOTS.has(parts[0]!) || (parts[0] === PROCESS_NAME && parts[1] === 'mainModule') || ((parts[0] === 'this' || GLOBAL_ROOTS.has(parts[0]!)) && parts[1] === PROCESS_NAME && parts[2] === 'mainModule'))); }
-function isProcessSink(parts: string[]): boolean { return (parts.length === 2 && parts[0] === PROCESS_NAME && PROCESS_SINKS.has(parts[1]!)) || (parts.length === 3 && (parts[0] === 'this' || GLOBAL_ROOTS.has(parts[0]!)) && parts[1] === PROCESS_NAME && PROCESS_SINKS.has(parts[2]!)); }
 function resolveString(value: unknown, scope: Scope, at: number, depth = 0): string | undefined { const b = resolveBinding(value, scope, at, depth); return b?.kind === 'STRING' ? b.value : undefined; }
 function pathOf(binding: Binding): string[] { return binding?.kind === 'PATH' ? binding.parts : []; }
 function unwrapAst(value: unknown): Ast | undefined { let cur = value; for (let i = 0; i < 8 && isAst(cur); i += 1) { if (cur.type === 'ChainExpression') { cur = cur.expression; continue; } if (cur.type === 'SequenceExpression') { cur = astList(cur.expressions).at(-1); continue; } return cur; } return undefined; }

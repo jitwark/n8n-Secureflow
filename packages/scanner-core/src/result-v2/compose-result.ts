@@ -11,6 +11,7 @@ import { ruleAuthorityMatchesV2, type RuleAuthorityClaimV2 } from '../rules-v2/r
 import { sortDiagnostics } from '../diagnostics/identity';
 import { corroboratedCapabilityStatus, countLatticeEffect, strongestAnalysisStatus, type CapabilityCountsV2 } from '../capabilities/count-lattice';
 import { admitCompositionFactsV1, admitCandidateCompositionFactsV1 } from './field-flow-admission';
+import { invariantCauseForUnknown } from '../v2/invariant-cause';
 
 type CandidateFinding = CapabilityCandidateV2['findings'][number];
 type ResultAssessment = ScannerResultV2['assessment'];
@@ -34,7 +35,6 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const MAX_FAILURE_ERRORS = 16;
 const MAX_FAILURE_ERROR_LENGTH = 256;
 const FALLBACK_FAILURE_ERROR = 'invalid scanner result v2 composition';
-
 function failure(errors: readonly unknown[]): ComposeScannerResultV2Result {
   const safeErrors: string[] = [];
   try {
@@ -87,7 +87,7 @@ export function composeScannerResultV2(input: ComposeScannerResultV2Input): Comp
       if (retry.ok) return Object.freeze({ ok: true as const, result: retry.result });
     }
     return failure(validation.errors);
-  } catch { return failure(['invalid scanner result v2 composition']); }
+  } catch (error) { return failure(['invalid scanner result v2 composition', invariantCauseForUnknown(error)]); }
 }
 
 function isRecordObject(value: unknown): value is Record<string, unknown> {

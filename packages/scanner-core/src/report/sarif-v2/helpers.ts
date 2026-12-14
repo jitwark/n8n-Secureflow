@@ -67,17 +67,28 @@ export function inputIdentity(value: unknown): InputIdentity {
   const label = typeof labelValue === 'string' ? labelValue : typeof uri === 'string' ? uri : '';
   return { rawUri: uri ?? label, label };
 }
-export function extractItems(input: BatchSarifInputV2): { items: readonly unknown[]; repoRoot?: string; selRoot?: string; limits?: SarifV2Limits } {
+export function extractItems(input: BatchSarifInputV2): { items: readonly unknown[]; repoRoot?: string; selRoot?: string; limits?: SarifV2Limits; suppressedFindingIds?: readonly string[] } {
   if (!input || typeof input !== 'object') return inv();
   if (Array.isArray(input)) return { items: dense(input) };
-  const env = closed(input, ['items', 'results', 'input', 'result', 'repositoryRoot', 'selectionRoot', 'limits']) as BatchSarifEnvelopeV2;
+  const env = closed(input, ['items', 'results', 'input', 'result', 'repositoryRoot', 'selectionRoot', 'limits', 'suppressedFindingIds']) as BatchSarifEnvelopeV2 & { suppressedFindingIds?: unknown };
   const limits = validateLimitObject(env.limits);
   if (env.repositoryRoot !== undefined && !safePath(env.repositoryRoot)) return inv();
   if (env.selectionRoot !== undefined && !safePath(env.selectionRoot)) return inv();
   const nested = env.input === undefined ? undefined : inputIdentity({ input: env.input });
   const items = env.items !== undefined ? dense(env.items) : env.results !== undefined ? dense(env.results) : (env.result && nested) ? [{ label: nested.label, uri: nested.rawUri, result: env.result, status: 'COMPLETED' }] : undefined;
   if (!items) return inv();
-  return { items: items as readonly unknown[], repoRoot: env.repositoryRoot, selRoot: env.selectionRoot, limits };
+  return { items: items as readonly unknown[], repoRoot: env.repositoryRoot, selRoot: env.selectionRoot, limits, ...(env.suppressedFindingIds === undefined ? {} : { suppressedFindingIds: readSuppressed(env.suppressedFindingIds) }) };
+}
+/** Suppressed finding ids, accepted only as a dense array of bounded non-empty strings. */
+function readSuppressed(value: unknown): readonly string[] {
+  const entries = dense(value);
+  if (entries.length > 100_000) return inv();
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (typeof entry !== 'string' || entry.length === 0 || entry.length > 128) return inv();
+    out.push(entry);
+  }
+  return out;
 }
 
 export function safePath(v: unknown): v is string {

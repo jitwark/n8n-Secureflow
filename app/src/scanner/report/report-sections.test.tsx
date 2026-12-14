@@ -141,7 +141,7 @@ describe('scanner report hierarchy', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:report');
   });
 
-  it('keeps priority findings reachable while filtering other findings', () => {
+  it('filters every finding and restores the priority findings when the filters clear', () => {
     render(<ReportFindings scan={scan} />);
 
     expect(screen.getByText('Credential in node')).toBeTruthy();
@@ -151,9 +151,10 @@ describe('scanner report hierarchy', () => {
     fireEvent.change(severity, { target: { value: 'LOW' } });
     fireEvent.change(effect, { target: { value: 'REPORT_ONLY' } });
 
-    expect(screen.getByText('Credential in node')).toBeTruthy();
+    // The severity filter now covers priority findings too, so the HIGH credential finding is out.
     expect(screen.getByText('Review note')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('Showing 2 of 2 findings');
+    expect(screen.queryByText('Credential in node')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('matching finding with filters applied');
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear finding filters' }));
     expect(screen.getByText('Credential in node')).toBeTruthy();
@@ -169,8 +170,12 @@ describe('scanner report hierarchy', () => {
 
     expect(screen.getByRole('status').textContent).toContain('No findings match these filters');
     expect(screen.getByRole('button', { name: 'Clear finding filters' })).toBeTruthy();
-    expect(screen.getByText('Credential in node')).toBeTruthy();
+    // The filter is applied to the whole list, so an INFO filter hides the HIGH credential finding
+    // rather than leaving it pinned above a filter that claims to control it.
+    expect(screen.queryByText('Credential in node')).toBeNull();
     expect(screen.queryByText('Review note')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear finding filters' }));
+    expect(screen.getByText('Credential in node')).toBeTruthy();
   });
 
   it('renders a distinct no-findings state for an empty scan', () => {

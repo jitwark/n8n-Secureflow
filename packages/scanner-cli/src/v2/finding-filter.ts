@@ -1,4 +1,4 @@
-import { lstat, open } from 'node:fs/promises';
+﻿import { lstat, open } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { FindingV2 } from '@hub/contracts/scanner-v2-evidence';
 import type { ScannerResultV2 } from '@hub/contracts/scanner-v2-result';
@@ -6,6 +6,7 @@ import type { BatchItemV2, BatchResultV2 } from './batch-runner';
 import type { ScanConfidenceV2, ScanSeverityV2 } from './contracts';
 import type { ExitCodeV2 } from './exit-reducer';
 import { isAdmittedRelativePath } from './path-admission';
+import { recomputeAssessmentFromFindingsV2 } from '@hub/scanner-core/result-v2/scoring';
 
 const MAX_BASELINE_BYTES = 10_485_760;
 const SEVERITY_RANK: Readonly<Record<ScanSeverityV2, number>> = Object.freeze({
@@ -13,15 +14,6 @@ const SEVERITY_RANK: Readonly<Record<ScanSeverityV2, number>> = Object.freeze({
 });
 const CONFIDENCE_RANK: Readonly<Record<ScanConfidenceV2, number>> = Object.freeze({
   HIGH: 3, MEDIUM: 2, LOW: 1,
-});
-const WEIGHT: Readonly<Record<ScanSeverityV2, number>> = Object.freeze({
-  CRITICAL: 55, HIGH: 35, MEDIUM: 18, LOW: 6, INFO: 1,
-});
-const SEVERITY_FLOOR: Readonly<Record<ScanSeverityV2, number>> = Object.freeze({
-  CRITICAL: 80, HIGH: 55, MEDIUM: 25, LOW: 0, INFO: 0,
-});
-const COMPLEXITY_WEIGHT: Readonly<Record<'LOW' | 'MEDIUM' | 'HIGH', number>> = Object.freeze({
-  LOW: 0, MEDIUM: 10, HIGH: 20,
 });
 
 export type FindingFilterOptionsV2 = Readonly<{
@@ -131,47 +123,19 @@ export async function loadBaselineFindingIdsV2(relativePath: string, baseDirecto
   }
 }
 
+/**
+ * The risk model lives in `@hub/scanner-core/result-v2/scoring` and nowhere else. This wrapper used
+ * to restate the weights, the severity floors and the complexity table, so a scoring change in the
+ * authority silently diverged from every filtered CLI report. Only the policy-version label is
+ * carried over from the incoming assessment, because it names the model the caller already ran.
+ */
 function recomputeAssessment(
   prior: ScannerResultV2['assessment'],
   findings: readonly FindingV2[],
   complexity: ScannerResultV2['workflow']['complexity'],
 ): ScannerResultV2['assessment'] {
   if (prior === null) return null;
-  const basisFindingIds: string[] = [];
-  const excludedReportOnlyFindingIds: string[] = [];
-  const excludedUncertainFindingIds: string[] = [];
-  const excludedNotApplicableFindingIds: string[] = [];
-  const totals = new Map<string, { base: number; total: number }>();
-  let floor = 0;
-  for (const finding of findings) {
-    if (finding.effect === 'REPORT_ONLY') excludedReportOnlyFindingIds.push(finding.findingId);
-    else if (finding.applicability === 'NOT_APPLICABLE') excludedNotApplicableFindingIds.push(finding.findingId);
-    else if (finding.applicability === 'UNKNOWN' || finding.conclusion === 'POTENTIAL' || finding.conclusion === 'UNKNOWN') {
-      excludedUncertainFindingIds.push(finding.findingId);
-    } else {
-      basisFindingIds.push(finding.findingId);
-      floor = Math.max(floor, SEVERITY_FLOOR[finding.severity]);
-      const base = WEIGHT[finding.severity];
-      const existing = totals.get(finding.ruleId);
-      if (!existing) totals.set(finding.ruleId, { base, total: base });
-      else existing.total = Math.min(existing.base * 2, existing.total + existing.base * 0.25);
-    }
-  }
-  let sum = 0;
-  for (const item of totals.values()) sum += item.total;
-  const score = Math.max(floor, Math.floor(Math.min(100, sum + (COMPLEXITY_WEIGHT[complexity] ?? 0)) + 0.5));
-  const grade: NonNullable<ScannerResultV2['assessment']>['grade'] =
-    score >= 80 ? 'CRITICAL' : score >= 55 ? 'HIGH' : score >= 25 ? 'MEDIUM' : 'LOW';
-  return Object.freeze({
-    score,
-    grade,
-    scoringPolicyVersion: prior.scoringPolicyVersion,
-    basisFindingIds: Object.freeze(basisFindingIds) as string[],
-    excludedReportOnlyFindingIds: Object.freeze(excludedReportOnlyFindingIds) as string[],
-    excludedUncertainFindingIds: Object.freeze(excludedUncertainFindingIds) as string[],
-    excludedNotApplicableFindingIds: Object.freeze(excludedNotApplicableFindingIds) as string[],
-    unknownEvidenceCount: excludedUncertainFindingIds.length,
-  });
+  return Object.freeze({ ...recomputeAssessmentFromFindingsV2(findings, complexity), scoringPolicyVersion: prior.scoringPolicyVersion });
 }
 
 /** Filters findings by severity/confidence/baseline while preserving contract-valid assessments. */
