@@ -53,10 +53,15 @@ function parseRules(source, mappingSource) {
   if (!defaults.length || !hardened.length || mappings.size === 0) throw new Error('Rule catalogue is empty');
   const declaredIds = [...defaults, ...hardened].map(({ policyId }) => policyId);
   if (new Set(declaredIds).size !== declaredIds.length) throw new Error('Rule catalogue contains duplicate IDs');
+  // A version-gated rule is owned only by a 3.0.0 capability, so it must not be published as a
+  // beta-hardened rule. The gate is declared once in `V3_ONLY_POLICY_IDS`; reading it here keeps the
+  // reference table honest instead of re-deriving the list.
+  const v3Only = new Set([...(source.match(/V3_ONLY_POLICY_IDS = \[([^\]]*)\]/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((match) => match[1]));
+  const profilesFor = (row, fallback) => (v3Only.has(row.policyId) ? ['standard', 'strict'] : fallback);
   const mapped = (row, profiles) => {
     const capability = mappings.get(row.policyId);
     if (!capability) throw new Error(`Missing v2 rule mapping: ${row.policyId}`);
-    return { ...row, capability, effect: capability === 'structural-policies' ? 'SCORING' : 'REPORT_ONLY', profiles };
+    return { ...row, capability, effect: capability === 'structural-policies' ? 'SCORING' : 'REPORT_ONLY', profiles: profilesFor(row, profiles) };
   };
   const byId = new Map(defaults.map((row) => [row.policyId, mapped(row, ['beta-default', 'beta-hardened'])]));
   for (const row of hardened) {

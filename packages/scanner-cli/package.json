@@ -1,14 +1,22 @@
 {
   "name": "sfscanner",
-  "version": "0.3.1",
-  "description": "Deterministic offline security & dataflow scanner for n8n workflows (CLI, MCP, GitHub Action)",
+  "version": "0.4.0",
+  "description": "Offline, deterministic security & taint scanner for n8n workflows — 24 rules, SSRF/MCP/AI guardrails, SARIF 2.1.0, CLI & MCP server",
   "keywords": [
     "n8n",
+    "n8n-security",
     "security",
     "sast",
     "sarif",
     "scanner",
-    "workflow"
+    "workflow",
+    "mcp",
+    "ssrf",
+    "ai-agent",
+    "taint-analysis",
+    "static-analysis",
+    "devsecops",
+    "github-code-scanning"
   ],
   "repository": {
     "type": "git",

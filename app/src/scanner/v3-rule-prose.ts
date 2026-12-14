@@ -44,6 +44,29 @@ const EXTRA_EVIDENCE_PROJECTIONS: ReadonlyArray<readonly [string, readonly V1Evi
       Object.freeze({ v1Key: 'humanGateDominates', factKind: 'dataflow.summary.v2', factProperty: 'humanGateDominates', required: false }),
     ]),
   ],
+  [
+    'SSRF_INTERNAL_TARGET',
+    Object.freeze([
+      Object.freeze({ v1Key: 'parameterPath', factKind: 'destination.v2', factProperty: 'parameterPath', required: true }),
+      Object.freeze({ v1Key: 'hostname', factKind: 'destination.v2', factProperty: 'hostname', required: true }),
+      Object.freeze({ v1Key: 'scheme', factKind: 'destination.v2', factProperty: 'scheme', required: true }),
+    ]),
+  ],
+  [
+    'AI_FROM_AI_INJECTION',
+    Object.freeze([
+      Object.freeze({ v1Key: 'parameterPath', factKind: 'dataflow.summary.v2', factProperty: 'parameterPath', required: true }),
+      Object.freeze({ v1Key: 'sink', factKind: 'dataflow.summary.v2', factProperty: 'sink', required: true }),
+      Object.freeze({ v1Key: 'taintLabels', factKind: 'dataflow.summary.v2', factProperty: 'taintLabels', required: true }),
+    ]),
+  ],
+  [
+    'MCP_SECURITY_RISK',
+    Object.freeze([
+      Object.freeze({ v1Key: 'authentication', factKind: 'ingress.v2', factProperty: 'authentication', required: true }),
+      Object.freeze({ v1Key: 'authenticationState', factKind: 'ingress.v2', factProperty: 'authenticationState', required: true }),
+    ]),
+  ],
 ];
 
 export const RULE_EVIDENCE_PROJECTION_V3: ReadonlyMap<string, readonly V1EvidenceProperty[]> = new Map([

@@ -118,4 +118,33 @@ export const betaHardenedRuleCatalog: readonly RuleCatalogEntry[] = [
   reportOnlyRule('EXPRESSION_ENV_EXPOSURE', 'HIGH', 'HIGH', 'HIGH', ['CWE-200']),
   reportOnlyRule('AGENT_EGRESS_UNRESTRICTED', 'HIGH', 'MEDIUM', 'MEDIUM', ['CWE-918'], ['Excessive Agency']),
   reportOnlyRule('UNAUTHENTICATED_TRIGGER_TO_SINK', 'CRITICAL', 'HIGH', 'HIGH', ['CWE-306']),
+  // v0.4.1 additions. These three are owned only by `3.0.0` capabilities (see
+  // `SAFE_FACT_EVIDENCE_MAPPINGS_V2.minCapabilityVersion`), so `beta-default@2.0.0` and
+  // `beta-hardened@2.0.0` keep their manifest shape and their finding output unchanged.
+  //
+  // CWE-918 (SSRF) is claimed here, unlike `UNAPPROVED_DOMAIN`: this rule fires only when the
+  // destination is an internal address class, which is the attacker-useful half of SSRF regardless
+  // of who wrote the URL. `strict@3.0.0` raises it to CRITICAL through the profile overlay rather
+  // than a second catalogue entry.
+  reportOnlyRule('SSRF_INTERNAL_TARGET', 'HIGH', 'HIGH', 'HIGH', ['CWE-918']),
+  // CWE-77 mirrors `TAINTED_AI_PROMPT`: a model-controlled value reaching an interpreter that
+  // blends instructions and data. The OWASP Agentic tag is the precise taxonomy.
+  reportOnlyRule('AI_FROM_AI_INJECTION', 'HIGH', 'MEDIUM', 'MEDIUM', ['CWE-77'], ['Prompt Injection']),
+  reportOnlyRule('MCP_SECURITY_RISK', 'HIGH', 'MEDIUM', 'MEDIUM', ['CWE-306'], ['Tool Poisoning']),
 ];
+
+/**
+ * Rule IDs that only a `3.0.0` capability owns. Kept as a named list so the legacy v1 profile layer
+ * (`policies/profile.ts`) and the v2 profile manifests agree about the gate instead of each
+ * re-deriving it.
+ */
+export const V3_ONLY_POLICY_IDS = ['SSRF_INTERNAL_TARGET', 'AI_FROM_AI_INJECTION', 'MCP_SECURITY_RISK'] as const;
+
+/**
+ * The catalogue as a `2.0.0` profile sees it: the full admitted set minus the version-gated rules.
+ * `betaHardenedRuleCatalog` stays the complete authority (prose, metadata, SARIF all read it); this
+ * projection is what the legacy profile layer exposes.
+ */
+export const betaHardenedV2RuleCatalog: readonly RuleCatalogEntry[] = Object.freeze(
+  betaHardenedRuleCatalog.filter((rule) => !(V3_ONLY_POLICY_IDS as readonly string[]).includes(rule.policyId)),
+);

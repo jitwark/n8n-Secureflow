@@ -25,14 +25,27 @@ const RUN_KEYS = [...CAPABILITY_KEYS, 'run'] as const;
  */
 const KNOWN_RULE_IDS: ReadonlySet<string> = new Set(SAFE_FACT_EVIDENCE_MAPPINGS_V2.map(({ ruleId }) => ruleId));
 const NO_RULES: readonly string[] = Object.freeze([]);
-const RULE_IDS_BY_CAPABILITY: ReadonlyMap<string, readonly string[]> = (() => {
-  const owned = new Map<string, string[]>();
-  for (const { ruleId, ownerCapabilityId } of SAFE_FACT_EVIDENCE_MAPPINGS_V2) {
-    const rules = owned.get(ownerCapabilityId);
-    if (rules) rules.push(ruleId); else owned.set(ownerCapabilityId, [ruleId]);
+/**
+ * Rule ownership is projected per `(capabilityId, version)`, not per capability id alone. A
+ * mapping row carrying `minCapabilityVersion: '3.0.0'` is owned only by a `3.0.0` capability, so
+ * `beta-default@2.0.0` and `beta-hardened@2.0.0` keep exactly the rules — and therefore exactly
+ * the manifest digests — they shipped with, while both v3 profiles own the full catalogue.
+ */
+const ruleIdsCache: Map<string, readonly string[]> = new Map<string, readonly string[]>();
+function ruleIdsForCapability(capabilityId: string, version: string): readonly string[] {
+  const key = `${capabilityId}@${version}`;
+  const cached = ruleIdsCache.get(key);
+  if (cached !== undefined) return cached;
+  const owned: string[] = [];
+  for (const mapping of SAFE_FACT_EVIDENCE_MAPPINGS_V2) {
+    if (mapping.ownerCapabilityId !== capabilityId) continue;
+    if (mapping.minCapabilityVersion !== undefined && version < mapping.minCapabilityVersion) continue;
+    owned.push(mapping.ruleId);
   }
-  return new Map([...owned].map(([capabilityId, rules]) => [capabilityId, Object.freeze(rules)] as const));
-})();
+  const projected = owned.length === 0 ? NO_RULES : Object.freeze(owned);
+  ruleIdsCache.set(key, projected);
+  return projected;
+}
 
 const SCORING_POLICY_VERSION = 'secureflow-risk-v2@2.0.0';
 const MAX_CAPABILITIES = 32;
@@ -40,7 +53,7 @@ const MAX_LIST_ITEMS = 64;
 const MAX_STRING_LENGTH = 128;
 
 function capability(id: string, required: boolean, dependsOn: readonly string[], version = '2.0.0'): ProfileCapabilityV2 {
-  return Object.freeze({ id, version, required, dependsOn: Object.freeze([...dependsOn]), ruleIds: RULE_IDS_BY_CAPABILITY.get(id) ?? NO_RULES });
+  return Object.freeze({ id, version, required, dependsOn: Object.freeze([...dependsOn]), ruleIds: ruleIdsForCapability(id, version) });
 }
 function buildManifest(id: string, capabilities: readonly ProfileCapabilityV2[], version = '2.0.0'): ProfileManifestV2 {
   const body = { schemaVersion: 'scanner-profile-v2' as const, id, version, capabilities: Object.freeze([...capabilities]), scoringPolicyVersion: SCORING_POLICY_VERSION };
@@ -54,6 +67,11 @@ const assessment = capability('assessment', true, ['workflow-insights', 'structu
 const presentation = capability('presentation-facts', true, ['assessment']);
 
 function hardenedStack(version: '2.0.0' | '3.0.0'): readonly ProfileCapabilityV2[] {
+  // The two v3-only rules classify destinations and ingress, whose facts are owned by
+  // `structural-policies`. A capability may only project a fact its schema owner produced, so the
+  // v3 stack declares that dependency. The beta stack must not: adding it there would move
+  // `BETA_HARDENED_PROFILE_MANIFEST.digest`, and both beta profiles keep their exact v0.4 shape.
+  const structuralEvidence = version === '3.0.0' ? ['structural-policies'] : [];
   return [
     capability('source-normalization', true, [], version),
     capability('workflow-insights', true, ['source-normalization'], version),
@@ -61,10 +79,10 @@ function hardenedStack(version: '2.0.0' | '3.0.0'): readonly ProfileCapabilityV2
     capability('expression-security', false, ['source-normalization'], version),
     capability('javascript-security', false, ['source-normalization'], version),
     capability('python-security', false, ['source-normalization'], version),
-    capability('graph-semantics', false, ['source-normalization'], version),
+    capability('graph-semantics', false, ['source-normalization', ...structuralEvidence], version),
     capability('taint-confidentiality', false, ['graph-semantics', 'expression-security', 'javascript-security', 'python-security'], version),
     capability('taint-integrity', false, ['graph-semantics', 'expression-security', 'javascript-security', 'python-security'], version),
-    capability('agentic-control', false, ['graph-semantics', 'taint-confidentiality', 'taint-integrity'], version),
+    capability('agentic-control', false, ['graph-semantics', 'taint-confidentiality', 'taint-integrity', ...structuralEvidence], version),
     capability('assessment', true, ['workflow-insights', 'structural-policies'], version),
     capability('presentation-facts', true, ['assessment'], version),
   ];
@@ -125,7 +143,7 @@ export function validateProfileManifest(candidate: unknown, registry: ReadonlyMa
       if (owners.has(ruleId)) return invalid('DUPLICATE_RULE_OWNER');
       owners.set(ruleId, item.id);
     }
-    for (const item of manifest.capabilities) for (const ruleId of RULE_IDS_BY_CAPABILITY.get(item.id) ?? NO_RULES) {
+    for (const item of manifest.capabilities) for (const ruleId of ruleIdsForCapability(item.id, item.version)) {
       if (owners.get(ruleId) !== item.id) return invalid('MISSING_RULE_OWNER');
     }
     if (!sameCapabilities(manifest.capabilities, expected.capabilities)) return invalid('UNKNOWN_CAPABILITY');

@@ -28,6 +28,7 @@ describe('metadata-output', () => {
       'TAINTED_CODE_INPUT', 'TAINTED_REQUEST_HEADER', 'TAINTED_AI_PROMPT',
       'AI_AGENT_UNGATED_TOOL', 'EXPRESSION_SANDBOX_ESCAPE', 'EXPRESSION_ENV_EXPOSURE',
       'AGENT_EGRESS_UNRESTRICTED', 'UNAUTHENTICATED_TRIGGER_TO_SINK',
+      'SSRF_INTERNAL_TARGET', 'AI_FROM_AI_INJECTION', 'MCP_SECURITY_RISK',
     ]);
     const table = emitRulesDocumentV2('table');
     expect(table).toContain('Rule ID');

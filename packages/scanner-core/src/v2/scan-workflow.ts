@@ -29,6 +29,7 @@ import { rekeyCandidates, rekeyFacts } from '../result-v2/rekey-evidence';
 import { resolveRuleAuthorityV2 } from '../rules-v2/rule-authority';
 import { analyzeWorkflowInsights } from '../scan-insights';
 import { scoreFindingsV2 } from '../result-v2/scoring';
+import { shouldScorePotentialV2 } from '../policy/profile-severity-overlay';
 import type { FindingV2, AnalysisDiagnosticV2 } from '../../../../contracts/scanner-v2-evidence';
 import type { ScannerResultV2 } from '../../../../contracts/scanner-v2-result';
 import {
@@ -202,7 +203,7 @@ export function scanWorkflowV2(input: unknown): ScanWorkflowV2Result {
     const completed = addDiagnostics({ ...schedule, candidates: [...schedule.candidates, flowCandidate] }, extra, normalized.semanticSha256);
     const native = awaitableInsights(context);
     const findings = finalFindings(completed.candidates, context.rules.rules, normalized.semanticSha256);
-    const assessment = scoreFindingsV2(findings, native.complexity);
+    const assessment = scoreFindingsV2(findings, native.complexity, { scorePotential: shouldScorePotentialV2(request.manifest.id, request.manifest.version) });
     const limits = { schemaVersion: request.limits.schemaVersion, digest: bytesToHex(sha256(canonicalJsonBytes(request.limits))), usage: limitUsage(request.limits, parsed, sourceWorkUnits, normalized, findings.length, completed.diagnostics.length, spanUsage) };
     const composed = composeScannerResultV2({ engine: { id: ADMITTED_ENGINE_ID, version: ADMITTED_ENGINE_VERSION, buildDigest: ENGINE_BUILD_DIGEST_V2 }, input: { rawSha256: parsed.rawSha256, semanticSha256: normalized.semanticSha256, ambiguitySha256: normalized.ambiguitySha256, ambiguityCount: normalized.ambiguityCount, utf8Bytes: parsed.utf8Bytes }, profile: { id: request.manifest.id, version: request.manifest.version }, ruleset: { ...BUILTIN_RULESET_AUTHORITY_V2, rules: context.rules.rules }, semantics: BUILTIN_SEMANTICS_AUTHORITY_V2, target: request.target, limits, analysis: { executions: completed.executions, diagnostics: completed.diagnostics, candidates: completed.candidates }, facts: rekeyFacts(semanticContext.facts, normalized.semanticSha256), workflow: native.workflow, assessment, stats: { rejectedCandidates: 0, collapsedCandidates: 0, omittedFindings: completed.candidates.reduce((sum, candidate) => sum + candidate.omitted, 0) } });
     if (!composed.ok) return failure('TOOL_INVARIANT_FAILED', 'Scanner result composition failed.', 'INVARIANT_COMPOSE_REJECTED');

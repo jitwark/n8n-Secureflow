@@ -5,7 +5,7 @@
 > Status: prepared-only operational procedure; no release or deployment authorization
 > Last verified: 2026-10-28
 > Owner: Release owner with Scanner maintainer support
-> Source of truth: [`package.json`](../../package.json), [`run-gates.mjs`](../../scripts/run-gates.mjs), and the [release assurance specification](../../openspec/changes/v0.3-lean-best-in-class-closure/specs/cli-mcp-packaging/spec.md)
+> Source of truth: [`package.json`](../../package.json), [`run-gates.mjs`](../../scripts/run-gates.mjs), and the release assurance specification archived at `openspec/changes/archive/v0.3-lean-best-in-class-closure/specs/cli-mcp-packaging/spec.md`
 
 Use this procedure to prepare evidence for a candidate. A green local command is necessary
 engineering evidence only. The qualified v0.2.1 repository, npm archive, Action and both sites are already public; see [programme status](programme-status.md). This procedure governs a future candidate and does not authorize a new publication or qualify the in-progress UI overhaul.

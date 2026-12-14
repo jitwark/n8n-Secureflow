@@ -44,7 +44,10 @@ describe('public flow accounting', () => {
     const spy = vi.spyOn(runner, 'runScanLocalWithWitnesses');
     try {
       // The catalog-based pair search now prepays a 32-unit node/type lookup allowance before the runner.
-      const result = scan(workflow, 128);
+      // v0.4.1 expanded `TAINT_SINK_CATALOG` (14 -> 21 node types across 8 rows), which moved the model
+      // cost from 113 to 128, so the allowance is raised just past it: the runner must still be entered
+      // and must still return LIMITED on its own positive debit, which is what this test asserts.
+      const result = scan(workflow, 143);
       expect(result.ok).toBe(true);
       if (!result.ok) throw new Error(result.code);
       expect(spy).toHaveBeenCalledOnce();

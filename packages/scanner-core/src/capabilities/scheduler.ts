@@ -83,7 +83,7 @@ export function scheduleCapabilities(context: AnalyzerContextV2, manifest: Profi
       const eligibleUnits = capabilityEligibleUnits(capability.id, runnerContext);
       const output: unknown = spec.run(runnerContext);
       if (!isScannerAdmissionSnapshotV2<CapabilityCandidateV2>(output)) throw new TypeError();
-      const validation = validateCapabilityCandidate(output, spec, { facts: SAFE_FACT_REGISTRY_V2, rules: declared.rules }, context.limits, eligibleUnits);
+      const validation = validateCapabilityCandidate(output, spec, { facts: SAFE_FACT_REGISTRY_V2, rules: declared.rules }, context.limits, eligibleUnits, manifest.id);
       if (!validation.ok) {
         const status = capability.required ? 'FAILED' : 'DEGRADED';
         const execution = failedExecution(capability, status, validation.counters, 1);

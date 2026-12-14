@@ -24,6 +24,13 @@ export type SafeFactEvidenceMappingV2 = Readonly<{
   factKinds: readonly string[]; factProperties: readonly string[];
   factPropertiesByKind: Readonly<Record<string, readonly string[]>>;
   evidenceClass: 'CAPABILITY' | 'CONFIGURATION' | 'SUSPICIOUS_SYNTAX' | 'POTENTIAL_DATAFLOW';
+  /**
+   * When set, only a capability at or above this version owns the rule. `profile-manifest.ts`
+   * projects rule ownership per `(capabilityId, version)`, so a `3.0.0`-gated rule can exist in
+   * the catalogue without appearing in `beta-default@2.0.0` or `beta-hardened@2.0.0` — which is
+   * what keeps both beta manifest digests and both beta finding sets byte-identical.
+   */
+  minCapabilityVersion?: '3.0.0';
 }>;
 
 export type SafeFactSubjectKindV2 = 'WORKFLOW' | 'NODE' | 'EDGE' | 'SOURCE';
@@ -42,7 +49,10 @@ export const SAFE_FACT_ENUMS_V2: Readonly<Record<string, readonly string[]>> = O
   destinationErrorCode: frozenList(['MISSING_SEMANTICS', 'MISSING_PATH', 'MALFORMED_PATH', 'LIMIT_EXCEEDED', 'UNSAFE_INPUT']),
   inventoryStatus: frozenList(['COMPLETE', 'UNKNOWN', 'LIMIT_EXCEEDED', 'UNSAFE_INPUT']),
   authenticationState: frozenList(['MISSING', 'NONE', 'AUTHENTICATED', 'UNKNOWN']), applicability: frozenList(['APPLICABLE', 'NOT_APPLICABLE', 'UNKNOWN']),
-  reviewState: frozenList(['ADMITTED', 'WITHDRAWN', 'REJECTED']), observation: frozenList(['AUTH_HEADER', 'SECRET_INDICATOR']),
+  reviewState: frozenList(['ADMITTED', 'WITHDRAWN', 'REJECTED']),
+  // v0.4.1 adds `TOOL_POISONING_PATTERN`: a SafeFact property value outside its enum is rejected at
+  // the boundary, which would silently drop the finding the analyzer just produced.
+  observation: frozenList(['AUTH_HEADER', 'SECRET_INDICATOR', 'TOOL_POISONING_PATTERN']),
   evaluationState: frozenList(ADVISORY_EVALUATION_STATES_V1),
   evaluationReason: frozenList(['NONE', ...ADVISORY_UNAVAILABLE_REASONS_V1, ...ADVISORY_REFUSED_REASONS_V1]),
   coverageState: frozenList(['COVERED', 'UNKNOWN']),
@@ -102,11 +112,13 @@ const mapping = (
   factKinds: readonly string[], factProperties: readonly string[],
   evidenceClass: SafeFactEvidenceMappingV2['evidenceClass'],
   factPropertiesByKind: Readonly<Record<string, readonly string[]>> = Object.fromEntries(factKinds.map((kind) => [kind, factProperties])),
+  minCapabilityVersion?: '3.0.0',
 ): SafeFactEvidenceMappingV2 => Object.freeze({
   ruleId, ownerCapabilityId, evidenceSchemaId,
   factKinds: Object.freeze([...factKinds]), factProperties: Object.freeze([...factProperties]),
   factPropertiesByKind: Object.freeze(Object.fromEntries(Object.entries(factPropertiesByKind).map(([kind, properties]) => [kind, Object.freeze([...properties])]))) as Readonly<Record<string, readonly string[]>>,
   evidenceClass,
+  ...(minCapabilityVersion ? { minCapabilityVersion } : {}),
 });
 
 export const TAINTED_RULE_SINK_CLASSES_V1: Readonly<Record<string, (typeof FIELD_FLOW_ENUMS_V1.sinkClass)[number]>> = Object.freeze({
@@ -137,6 +149,11 @@ export const SAFE_FACT_EVIDENCE_MAPPINGS_V2: readonly SafeFactEvidenceMappingV2[
   mapping('EXPRESSION_ENV_EXPOSURE', 'expression-security', 'v1.code-indicator', ['code.indicator.v2'], ['indicator', 'member', 'start', 'end'], 'SUSPICIOUS_SYNTAX'),
   mapping('AGENT_EGRESS_UNRESTRICTED', 'agentic-control', 'v1.agent-egress', ['node.capability.v2'], ['capabilities', 'toolCount', 'contextCount'], 'CAPABILITY'),
   mapping('UNAUTHENTICATED_TRIGGER_TO_SINK', 'graph-semantics', 'v1.trigger-sink', ['dataflow.summary.v2'], ['flowKind', 'sink', 'sourceNodeId', 'sourceNodeName', 'taintLabels', 'humanGatePresent', 'humanGateDominates'], 'POTENTIAL_DATAFLOW'),
+  // v0.4.1 additions, owned only by 3.0.0 capabilities. Each reuses an already-admitted fact kind
+  // so no closed SafeFact schema had to be admitted for them.
+  mapping('SSRF_INTERNAL_TARGET', 'graph-semantics', 'v1.ssrf-internal', ['destination.v2'], ['hostname'], 'CONFIGURATION', { 'destination.v2': ['hostname'] }, '3.0.0'),
+  mapping('AI_FROM_AI_INJECTION', 'agentic-control', 'v1.from-ai', ['dataflow.summary.v2'], ['parameterPath', 'sink'], 'POTENTIAL_DATAFLOW', { 'dataflow.summary.v2': ['parameterPath', 'sink'] }, '3.0.0'),
+  mapping('MCP_SECURITY_RISK', 'agentic-control', 'v1.mcp-surface', ['ingress.v2'], ['authentication', 'authenticationState'], 'CONFIGURATION', { 'ingress.v2': ['authentication', 'authenticationState'] }, '3.0.0'),
 ]);
 
 const body = Object.freeze({ schemaVersion: 'scanner-safe-facts-v2' as const, version: '2.5.0', schemas });

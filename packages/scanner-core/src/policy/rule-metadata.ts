@@ -1,6 +1,7 @@
 import { V1_RULE_TEMPLATES } from '../compat/v1-registry';
 import { sarifHelpUriFor } from '../report/sarif-tags';
 import { betaHardenedRuleCatalog, type RuleCatalogEntry } from './rule-catalog';
+import { SECURITY_SEVERITY, V3_EXTRA_PROSE } from './rule-metadata-records';
 
 /**
  * The single source of rule prose, taxonomy, and reporting metadata for every admitted rule.
@@ -10,6 +11,8 @@ import { betaHardenedRuleCatalog, type RuleCatalogEntry } from './rule-catalog';
  * Everything here is derived mechanically from the admitted catalogue plus the two prose
  * authorities that already existed, and every record is frozen: a consumer that needs a different
  * wording is changing policy, not formatting.
+ *
+ * The literal bodies live in `rule-metadata-records.ts`; this module owns the invariant.
  */
 export type CanonicalRuleMetadataV2 = Readonly<{
   id: string;
@@ -36,125 +39,6 @@ export type CanonicalRuleMetadataV2 = Readonly<{
   defaultLevel: 'error' | 'warning' | 'note';
   helpUri: string;
 }>;
-
-/**
- * Prose for the four v3 report-only rules, which have no v1 template.
- *
- * Copied verbatim from the CLI's former `EXTRA_PROSE` when packet 1A created this module. Packet 1D
- * then deleted that CLI copy, so these literals are now the only transcription of the four v3
- * bodies; `rule-metadata.test.ts` pins them against a written-out oracle so a slip cannot ship.
- */
-type ExtraProseV3 = Readonly<{
-  id: string;
-  title: string;
-  shortDescription: string;
-  message: string;
-  explanation: string;
-  why: string;
-  possibleImpact: string;
-  remediation: string;
-  remediationSteps: readonly string[];
-}>;
-
-const V3_EXTRA_PROSE: readonly ExtraProseV3[] = [
-  {
-    id: 'EXPRESSION_SANDBOX_ESCAPE',
-    title: 'Expression attempts to escape the n8n sandbox',
-    shortDescription: 'Expression attempts to escape the n8n sandbox',
-    message: 'This expression references code evaluation, constructor chains, or Node runtime internals.',
-    explanation:
-      'The expression analyzer detected dynamic evaluation, prototype or constructor-chain traversal, or module and process access inside an n8n expression parameter.',
-    why: 'Dynamic evaluation, constructor-chain access, or Node module and process references inside n8n expressions can break out of expression evaluation into arbitrary host or worker code execution.',
-    possibleImpact:
-      'A crafted workflow expression or upstream payload may execute arbitrary JavaScript in the n8n worker process outside normal expression sandboxing.',
-    remediation: 'Remove dynamic evaluation, constructor escapes, and process or module access from n8n expressions.',
-    remediationSteps: [
-      'Remove eval(), Function(), constructor-chain calls, require(), and process references from {{ ... }} expressions.',
-      'Use declarative n8n nodes (Edit Fields, Set, Item Lists) or reviewed Code nodes instead.',
-    ],
-  },
-  {
-    id: 'EXPRESSION_ENV_EXPOSURE',
-    title: 'Expression accesses environment variables or runtime secrets',
-    shortDescription: 'Expression accesses environment variables or runtime secrets',
-    message: 'This expression reads $env, $secrets, or process environment variables directly.',
-    explanation:
-      'The expression analyzer found direct reads of $env, $secrets, or process.env inside an n8n expression parameter rather than managed credential references.',
-    why: 'Reading $env, $secrets, or process.env directly inside expressions can expose runtime credentials or environment configuration through node outputs, logs, or outbound requests.',
-    possibleImpact:
-      'Runtime environment secrets may leak into execution history, HTTP payloads, logs, or downstream integrations.',
-    remediation: 'Use managed n8n credentials instead of reading $env, $secrets, or process.env in expressions.',
-    remediationSteps: [
-      'Move credentials into n8n managed credential entries rather than referencing $env or $secrets in parameters.',
-      'Ensure outbound requests and logs cannot reflect environment values.',
-    ],
-  },
-  {
-    id: 'AGENT_EGRESS_UNRESTRICTED',
-    title: 'AI agent has unrestricted external egress capability',
-    shortDescription: 'AI agent has unrestricted external egress capability',
-    message: 'This AI agent holds unconstrained HTTP or execution tools without strict egress bounds.',
-    explanation:
-      'The agentic-control analyzer determined that an autonomous AI agent is connected to external request or execution tools whose destinations are not restricted or human-gated.',
-    why: 'Prompt injection or untrusted input can steer an autonomous agent to exfiltrate workflow data or trigger arbitrary outbound requests when tool destinations are unconstrained.',
-    possibleImpact:
-      'An attacker influencing model context or tool arguments could exfiltrate data or probe internal services through agent-invoked tools.',
-    remediation:
-      'Restrict agent HTTP tool URLs to an approved domain allowlist or add a human approval gate on every path.',
-    remediationSteps: [
-      'Constrain HTTP tool destinations to static URLs within an approved domain allowlist.',
-      'Place a Wait (form) or sendAndWait human approval gate on every execution path into the agent.',
-      'Remove arbitrary code, SSH, or command execution tools from autonomous agents where not strictly required.',
-    ],
-  },
-  {
-    id: 'UNAUTHENTICATED_TRIGGER_TO_SINK',
-    title: 'Unauthenticated external trigger reaches a privileged sink',
-    shortDescription: 'Unauthenticated external trigger reaches a privileged sink',
-    message: 'An unauthenticated inbound trigger reaches a privileged sink without a human gate.',
-    explanation:
-      'Graph reachability analysis found an execution path from an unauthenticated webhook, form, or chat trigger to a command, SQL, file, code, agent, or HTTP sink with no dominating approval gate.',
-    why: 'External callers can invoke high-privilege command, code, SQL, file-write, agent, or dynamic HTTP operations directly without authentication or human review.',
-    possibleImpact:
-      'Unauthenticated external callers may trigger sensitive side effects, execute privileged operations, or manipulate downstream services.',
-    remediation:
-      'Require authentication on the external trigger or enforce a human-approval gate on every path before the sink.',
-    remediationSteps: [
-      'Enable authentication (headerAuth, basicAuth, jwtAuth, or n8nUserAuth) on the external webhook, form, or chat trigger.',
-      'Or place a Wait (form) or sendAndWait approval node on every execution path reaching the privileged sink.',
-      'Restrict privileged sinks or replace dynamic expressions with validated allowlists.',
-    ],
-  },
-];
-
-/**
- * Fixed CVSS-style base scores. Deliberately a hand-set table, not a computation: a derived
- * number would drift silently whenever a severity band moved, and these strings are published in
- * machine-readable output where a change is a contract change.
- */
-const SECURITY_SEVERITY: Readonly<Record<string, string>> = Object.freeze({
-  N8N_EXECUTE_COMMAND: '9.8',
-  N8N_CODE_NODE: '5.3',
-  RAW_AUTH_HEADER: '8.1',
-  RAW_SECRET_INDICATOR: '9.1',
-  UNAPPROVED_DOMAIN: '4.3',
-  UNKNOWN_NODE_PACKAGE: '3.1',
-  WEBHOOK_EXPOSURE: '7.5',
-  JAVASCRIPT_DYNAMIC_EXECUTION: '8.8',
-  PYTHON_DYNAMIC_EXECUTION: '8.8',
-  EXPRESSION_SANDBOX_ESCAPE: '9.9',
-  EXPRESSION_ENV_EXPOSURE: '7.5',
-  UNAUTHENTICATED_TRIGGER_TO_SINK: '9.8',
-  TAINTED_COMMAND: '9.8',
-  TAINTED_SQL_QUERY: '9.1',
-  TAINTED_REQUEST_URL: '8.6',
-  TAINTED_FILE_PATH: '7.5',
-  TAINTED_CODE_INPUT: '9.1',
-  TAINTED_REQUEST_HEADER: '6.1',
-  TAINTED_AI_PROMPT: '6.5',
-  AI_AGENT_UNGATED_TOOL: '7.1',
-  AGENT_EGRESS_UNRESTRICTED: '8.2',
-});
 
 const PRECISION_BY_CATALOG: Readonly<Record<RuleCatalogEntry['precision'], CanonicalRuleMetadataV2['precision']>> =
   Object.freeze({ HIGH: 'high', MEDIUM: 'medium', LOW: 'low' });

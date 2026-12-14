@@ -10,6 +10,7 @@ import type {
 import {
   betaDefaultRuleCatalog,
   betaHardenedRuleCatalog,
+  betaHardenedV2RuleCatalog,
   type RuleCatalogEntry,
 } from '../policy/rule-catalog';
 import { resolvePolicyProfile, type PolicyProfileId } from './profile';
@@ -131,7 +132,7 @@ const catalogExpectations = ([
 
 const profileCatalogs: readonly [PolicyProfileId, readonly RuleCatalogEntry[]][] = [
   ['beta-default', betaDefaultRuleCatalog],
-  ['beta-hardened', betaHardenedRuleCatalog],
+  ['beta-hardened', betaHardenedV2RuleCatalog],
 ];
 
 function assertFindingContract(findings: readonly ScanFinding[], policyId: string, nodeId: string, secret?: string): void {

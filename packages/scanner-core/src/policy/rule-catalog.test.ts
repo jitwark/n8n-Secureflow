@@ -7,7 +7,7 @@ import {
 } from './rule-catalog';
 
 const CWE_ID_PATTERN = /^CWE-\d+$/;
-const AGENTIC_POLICY_IDS = ['TAINTED_AI_PROMPT', 'AI_AGENT_UNGATED_TOOL', 'AGENT_EGRESS_UNRESTRICTED'];
+const AGENTIC_POLICY_IDS = ['TAINTED_AI_PROMPT', 'AI_AGENT_UNGATED_TOOL', 'AGENT_EGRESS_UNRESTRICTED', 'AI_FROM_AI_INJECTION', 'MCP_SECURITY_RISK'];
 
 describe('rule catalogs', () => {
   it('preserves beta-default order, metadata, and legacy scoring effect', () => {
@@ -43,12 +43,18 @@ describe('rule catalogs', () => {
       'EXPRESSION_ENV_EXPOSURE',
       'AGENT_EGRESS_UNRESTRICTED',
       'UNAUTHENTICATED_TRIGGER_TO_SINK',
+      'SSRF_INTERNAL_TARGET',
+      'AI_FROM_AI_INJECTION',
+      'MCP_SECURITY_RISK',
     ]);
-    expect(betaHardenedRuleCatalog.slice(-4)).toEqual([
+    expect(betaHardenedRuleCatalog.slice(-7)).toEqual([
       expect.objectContaining({ policyId: 'EXPRESSION_SANDBOX_ESCAPE', defaultSeverity: 'CRITICAL', defaultConfidence: 'HIGH', precision: 'HIGH', policyEffect: 'REPORT_ONLY', cweIds: ['CWE-94'] }),
       expect.objectContaining({ policyId: 'EXPRESSION_ENV_EXPOSURE', defaultSeverity: 'HIGH', defaultConfidence: 'HIGH', precision: 'HIGH', policyEffect: 'REPORT_ONLY', cweIds: ['CWE-200'] }),
       expect.objectContaining({ policyId: 'AGENT_EGRESS_UNRESTRICTED', defaultSeverity: 'HIGH', defaultConfidence: 'MEDIUM', precision: 'MEDIUM', policyEffect: 'REPORT_ONLY', cweIds: ['CWE-918'], owaspAgenticIds: ['Excessive Agency'] }),
       expect.objectContaining({ policyId: 'UNAUTHENTICATED_TRIGGER_TO_SINK', defaultSeverity: 'CRITICAL', defaultConfidence: 'HIGH', precision: 'HIGH', policyEffect: 'REPORT_ONLY', cweIds: ['CWE-306'] }),
+      expect.objectContaining({ policyId: 'SSRF_INTERNAL_TARGET', defaultSeverity: 'HIGH', defaultConfidence: 'HIGH', precision: 'HIGH', policyEffect: 'REPORT_ONLY', cweIds: ['CWE-918'] }),
+      expect.objectContaining({ policyId: 'AI_FROM_AI_INJECTION', defaultSeverity: 'HIGH', defaultConfidence: 'MEDIUM', precision: 'MEDIUM', policyEffect: 'REPORT_ONLY', cweIds: ['CWE-77'], owaspAgenticIds: ['Prompt Injection'] }),
+      expect.objectContaining({ policyId: 'MCP_SECURITY_RISK', defaultSeverity: 'HIGH', defaultConfidence: 'MEDIUM', precision: 'MEDIUM', policyEffect: 'REPORT_ONLY', cweIds: ['CWE-306'], owaspAgenticIds: ['Tool Poisoning'] }),
     ]);
     expect(betaHardenedRuleCatalog.every((rule, index) => index < betaDefaultRuleCatalog.length
       ? rule.policyEffect === 'LEGACY_SCORE'

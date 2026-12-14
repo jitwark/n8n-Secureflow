@@ -80,10 +80,19 @@ describe('profile manifests', () => {
       EXPRESSION_ENV_EXPOSURE: 'expression-security',
       AGENT_EGRESS_UNRESTRICTED: 'agentic-control',
       UNAUTHENTICATED_TRIGGER_TO_SINK: 'graph-semantics',
+      SSRF_INTERNAL_TARGET: 'graph-semantics',
+      AI_FROM_AI_INJECTION: 'agentic-control',
+      MCP_SECURITY_RISK: 'agentic-control',
     } as const;
     const actualOwnership = new Map(STANDARD_PROFILE_MANIFEST.capabilities.flatMap(({ id, ruleIds }) => ruleIds.map((ruleId) => [ruleId, id] as const)));
     expect(actualOwnership).toEqual(new Map(Object.entries(expectedOwnership)));
-    expect(actualOwnership.size).toBe(21);
+    expect(actualOwnership.size).toBe(24);
+    // The version gate is the whole reason both beta digests are unchanged: the new rules are owned
+    // only by a 3.0.0 capability.
+    const betaOwnership = new Map(BETA_HARDENED_PROFILE_MANIFEST.capabilities.flatMap(({ id, ruleIds }) => ruleIds.map((ruleId) => [ruleId, id] as const)));
+    expect(betaOwnership.size).toBe(21);
+    expect([...betaOwnership.keys()]).not.toContain('SSRF_INTERNAL_TARGET');
+    expect(BETA_DEFAULT_PROFILE_MANIFEST.capabilities.flatMap(({ ruleIds }) => ruleIds)).toHaveLength(7);
   });
   it('defines the exact capability order, requiredness, and dependency frontier', () => {
     expect(BETA_DEFAULT_PROFILE_MANIFEST.capabilities.map(({ id, required, dependsOn, ruleIds }) => [id, required, dependsOn, ruleIds])).toEqual([

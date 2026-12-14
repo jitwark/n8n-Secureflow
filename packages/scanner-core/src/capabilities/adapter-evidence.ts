@@ -9,6 +9,7 @@ import { createDiagnosticId } from '../diagnostics/identity';
 import { classifyDiagnostic, type AnalysisDiagnosticV2, type DiagnosticCodeV2 } from '../diagnostics/registry';
 import { UNKNOWN_RULE_DIAGNOSTIC_V2, resolveRuleAuthorityV2, unknownRuleCaseV2 } from '../rules-v2/rule-authority';
 import { createCapabilityCandidateAdmissionSnapshotV2, type ScannerAdmissionSnapshotV2 } from '../admission/snapshot';
+import { v3EvidenceClass, v3FindingFactRefs } from './adapter-evidence-v3';
 import type { SecurityNodeV2, SemanticFieldV2 } from '../workflow-v2/security-workflow';
 import type { AnalyzerContextV2, CapabilityCandidateV2, FindingCandidateV2, SafeFactV2, SubjectV2 } from './scheduler';
 import type { ProfileCapabilityV2 } from './profile-manifest';
@@ -83,13 +84,13 @@ export function candidateFinding(
   const factRefs = findingFactRefs(finding, node, add);
   if (factRefs === undefined) return undefined;
   const conclusion = rule.effect === 'SCORING' && node.scoringEligibility === 'INDETERMINATE' ? 'UNKNOWN' : 'OBSERVED';
-  const evidenceClass = finding.policyId.startsWith('TAINTED_') || finding.policyId === 'UNAUTHENTICATED_TRIGGER_TO_SINK'
+  const evidenceClass = v3EvidenceClass(finding.policyId) ?? (finding.policyId.startsWith('TAINTED_') || finding.policyId === 'UNAUTHENTICATED_TRIGGER_TO_SINK'
     ? 'POTENTIAL_DATAFLOW'
     : finding.policyId.includes('DYNAMIC_EXECUTION') || finding.policyId.startsWith('EXPRESSION_')
       ? 'SUSPICIOUS_SYNTAX'
       : ['RAW_AUTH_HEADER', 'RAW_SECRET_INDICATOR', 'UNAPPROVED_DOMAIN', 'UNKNOWN_NODE_PACKAGE', 'WEBHOOK_EXPOSURE'].includes(finding.policyId)
         ? 'CONFIGURATION'
-        : 'CAPABILITY';
+        : 'CAPABILITY');
   return { ruleId: finding.policyId, evidenceClass, conclusion, applicability: 'APPLICABLE', subject, factRefs, traceRefs: [], remediationId: 'r' };
 }
 
@@ -125,7 +126,7 @@ function findingFactRefs(finding: ScanFinding, node: SecurityNodeV2, add: (kind:
   if (finding.policyId === 'UNAUTHENTICATED_TRIGGER_TO_SINK') return [add('dataflow.summary.v2', triggerSinkProperties(finding), source)];
   if (finding.policyId === 'AI_AGENT_UNGATED_TOOL') return [add('node.capability.v2', nodeCapability(node, e)), add('dataflow.summary.v2', { flowKind: 'AGENT_INFLUENCE', propertyPathComplete: true, humanGatePresent: e.humanGatePresent === true, humanGateDominates: e.humanGateDominates === true, taintLabels: labels(e.taintLabels) }, source)];
   if (finding.policyId === 'AGENT_EGRESS_UNRESTRICTED') return [add('node.capability.v2', nodeCapability(node, e))];
-  return undefined;
+  return v3FindingFactRefs(finding, node, add);
 }
 function destinationEvidence(finding: ScanFinding, node: SecurityNodeV2): Readonly<{ properties: FactProperties; source: SecurityNodeV2['ref']['source'] }> {
   const domain = typeof finding.evidence.domain === 'string' ? finding.evidence.domain.toLowerCase() : null;

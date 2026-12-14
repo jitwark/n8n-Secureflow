@@ -24,13 +24,14 @@ import type { CapabilityCandidateV2 } from './scheduler';
  * dependency edges, declaration order, and rule ownership.
  */
 
-/** The 21 v0.3 rule IDs, in projection order. */
+/** The 24 admitted rule IDs, in projection order. */
 const LEDGER_RULE_IDS = [
   'N8N_EXECUTE_COMMAND', 'N8N_CODE_NODE', 'RAW_AUTH_HEADER', 'RAW_SECRET_INDICATOR', 'UNAPPROVED_DOMAIN',
   'UNKNOWN_NODE_PACKAGE', 'WEBHOOK_EXPOSURE', 'JAVASCRIPT_DYNAMIC_EXECUTION', 'PYTHON_DYNAMIC_EXECUTION',
   'TAINTED_COMMAND', 'TAINTED_SQL_QUERY', 'TAINTED_REQUEST_URL', 'TAINTED_FILE_PATH', 'TAINTED_CODE_INPUT',
   'TAINTED_REQUEST_HEADER', 'TAINTED_AI_PROMPT', 'AI_AGENT_UNGATED_TOOL',
   'EXPRESSION_SANDBOX_ESCAPE', 'EXPRESSION_ENV_EXPOSURE', 'AGENT_EGRESS_UNRESTRICTED', 'UNAUTHENTICATED_TRIGGER_TO_SINK',
+  'SSRF_INTERNAL_TARGET', 'AI_FROM_AI_INJECTION', 'MCP_SECURITY_RISK',
 ] as const;
 
 type DeclaredCapability = Readonly<{ id: string; required: boolean; dependsOn: readonly string[] }>;
@@ -57,6 +58,19 @@ const CONTRACT_HARDENED: readonly DeclaredCapability[] = [
   CONTRACT_DEFAULT[3]!, CONTRACT_DEFAULT[4]!,
 ];
 
+/**
+ * The `3.0.0` stack. It differs from the beta stack by exactly one thing: the two v3-only rules
+ * classify destinations and ingress, whose facts are owned by `structural-policies`, so the two
+ * capabilities that project them declare that dependency. The beta digest therefore stays fixed.
+ */
+const CONTRACT_HARDENED_V3: readonly DeclaredCapability[] = CONTRACT_HARDENED.map((capability) => (
+  capability.id === 'graph-semantics'
+    ? { ...capability, dependsOn: [...capability.dependsOn, 'structural-policies'] }
+    : capability.id === 'agentic-control'
+      ? { ...capability, dependsOn: [...capability.dependsOn, 'structural-policies'] }
+      : capability
+));
+
 /** Exact v0.3 rule ownership; taint-confidentiality remains an auxiliary graph/flow capability. */
 const CONTRACT_RULE_OWNER: Readonly<Record<string, string>> = {
   N8N_EXECUTE_COMMAND: 'structural-policies', N8N_CODE_NODE: 'structural-policies',
@@ -72,6 +86,9 @@ const CONTRACT_RULE_OWNER: Readonly<Record<string, string>> = {
   EXPRESSION_ENV_EXPOSURE: 'expression-security',
   AGENT_EGRESS_UNRESTRICTED: 'agentic-control',
   UNAUTHENTICATED_TRIGGER_TO_SINK: 'graph-semantics',
+  SSRF_INTERNAL_TARGET: 'graph-semantics',
+  AI_FROM_AI_INJECTION: 'agentic-control',
+  MCP_SECURITY_RISK: 'agentic-control',
 };
 
 const emptyCandidate = (): CapabilityCandidateV2 => ({
@@ -108,8 +125,8 @@ describe('profile-registry contract conformance', () => {
   it('declares the contract capability set, requiredness, dependency edges, and order exactly', () => {
     expect(declarationOf(BETA_DEFAULT_PROFILE_MANIFEST)).toEqual(CONTRACT_DEFAULT);
     expect(declarationOf(BETA_HARDENED_PROFILE_MANIFEST)).toEqual(CONTRACT_HARDENED);
-    expect(declarationOf(STANDARD_PROFILE_MANIFEST)).toEqual(CONTRACT_HARDENED);
-    expect(declarationOf(STRICT_PROFILE_MANIFEST)).toEqual(CONTRACT_HARDENED);
+    expect(declarationOf(STANDARD_PROFILE_MANIFEST)).toEqual(CONTRACT_HARDENED_V3);
+    expect(declarationOf(STRICT_PROFILE_MANIFEST)).toEqual(CONTRACT_HARDENED_V3);
     for (const capability of [...BETA_DEFAULT_PROFILE_MANIFEST.capabilities, ...BETA_HARDENED_PROFILE_MANIFEST.capabilities]) {
       expect(capability.version).toBe('2.0.0');
     }
@@ -126,9 +143,16 @@ describe('profile-registry contract conformance', () => {
   it('owns exactly the contract rule set, once per profile, from the single rule authority', () => {
     for (const profile of PROFILE_MANIFEST_REGISTRY_V2) {
       const declared = new Set(profile.capabilities.map(({ id }) => id));
-      expect(rulesOwnedBy(profile.capabilities)).toEqual(Object.fromEntries(Object.entries(CONTRACT_RULE_OWNER).filter(([, owner]) => declared.has(owner))));
+      const expectedOwnership = Object.fromEntries(SAFE_FACT_EVIDENCE_MAPPINGS_V2
+        .filter(({ minCapabilityVersion, ownerCapabilityId }) => declared.has(ownerCapabilityId)
+          && (minCapabilityVersion === undefined || profile.version >= minCapabilityVersion))
+        .map(({ ruleId, ownerCapabilityId }) => [ruleId, ownerCapabilityId]));
+      expect(rulesOwnedBy(profile.capabilities)).toEqual(expectedOwnership);
+      for (const [ruleId, owner] of Object.entries(expectedOwnership)) expect(CONTRACT_RULE_OWNER[ruleId], `${ruleId} owner`).toBe(owner);
+      for (const ruleId of Object.keys(expectedOwnership)) expect(declared.has(CONTRACT_RULE_OWNER[ruleId]!)).toBe(true);
       for (const capability of profile.capabilities) {
-        const authority = SAFE_FACT_EVIDENCE_MAPPINGS_V2.filter(({ ownerCapabilityId }) => ownerCapabilityId === capability.id).map(({ ruleId }) => ruleId);
+        const authority = SAFE_FACT_EVIDENCE_MAPPINGS_V2.filter(({ ownerCapabilityId, minCapabilityVersion }) => ownerCapabilityId === capability.id
+          && (minCapabilityVersion === undefined || capability.version >= minCapabilityVersion)).map(({ ruleId }) => ruleId);
         expect(capability.ruleIds).toEqual(authority);
       }
     }

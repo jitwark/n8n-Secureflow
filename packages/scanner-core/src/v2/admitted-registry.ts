@@ -5,6 +5,7 @@ import { canonicalJsonBytes, canonicalizeJson } from '../canonical-json';
 import { encodeIdentityTuple } from '../workflow-v2/node-edge-identity';
 import { SAFE_FACT_AUTHORITY_DIGEST_V2, SAFE_FACT_EVIDENCE_MAPPINGS_V2 } from '../facts/safe-fact-registry';
 import { betaHardenedRuleCatalog } from '../policy/rule-catalog';
+import { resolveProfileRuleSeverityV2 } from '../policy/profile-severity-overlay';
 import { RULE_PACK_DIGEST_V2 } from '../capabilities/candidate-validator';
 import {
   ADMITTED_PROFILE_MANIFESTS_V2, BETA_DEFAULT_PROFILE_MANIFEST, computeProfileManifestDigest,
@@ -111,11 +112,18 @@ export function createAdmittedCapabilityRegistry(
 export function createAdmittedRuleView(profile?: ProfileManifestV2 | Readonly<{ id: string; version: string }>): RuleCatalogueViewV2 {
   const manifest = profile && 'capabilities' in profile ? profile : resolveAdmittedProfileManifest(profile);
   const promoteScoring = manifest !== undefined && manifest.capabilities.some((capability) => capability.version === '3.0.0');
-  const rules = authorityRules.map((rule) => (
-    promoteScoring && rule.capabilityId !== 'structural-policies'
+  const rules = authorityRules.map((rule) => {
+    const promoted = promoteScoring && rule.capabilityId !== 'structural-policies'
       ? Object.freeze({ ...rule, effect: 'SCORING' as const })
-      : rule
-  ));
+      : rule;
+    // The severity overlay is applied here, at the single place a rule view is created, so the scan
+    // stage, the result boundary and the SARIF authority inherit it in lockstep instead of each
+    // growing its own branch.
+    const severity = manifest === undefined
+      ? promoted.severity
+      : resolveProfileRuleSeverityV2(manifest.id, manifest.version, promoted.ruleId, promoted.severity);
+    return severity === promoted.severity ? promoted : Object.freeze({ ...promoted, severity });
+  });
   return Object.freeze({ id: RULESET_ID_V2, version: RULESET_VERSION_V2, digest: RULE_PACK_DIGEST_V2, rules: new Map(rules.map((rule) => [rule.ruleId, rule])) });
 }
 export function createAdmittedSemanticView(resolved: ReadonlyMap<string, ResolvedNodeSemanticsV2>): SemanticCatalogueViewV2 {

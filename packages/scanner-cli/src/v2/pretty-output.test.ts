@@ -41,7 +41,7 @@ const makeFinding = (
   effect,
   severity,
   confidence,
-  evidenceClass: ruleId.startsWith('TAINTED_') || ruleId === 'UNAUTHENTICATED_TRIGGER_TO_SINK' ? 'POTENTIAL_DATAFLOW' : 'CAPABILITY',
+  evidenceClass: ruleId.startsWith('TAINTED_') || ruleId === 'UNAUTHENTICATED_TRIGGER_TO_SINK' || ruleId === 'AI_FROM_AI_INJECTION' ? 'POTENTIAL_DATAFLOW' : 'CAPABILITY',
   conclusion: 'OBSERVED',
   applicability: 'APPLICABLE',
   subject,
@@ -128,8 +128,9 @@ describe('rule-prose-v3', () => {
       'TAINTED_COMMAND', 'TAINTED_SQL_QUERY', 'TAINTED_REQUEST_URL', 'TAINTED_FILE_PATH',
       'TAINTED_CODE_INPUT', 'TAINTED_REQUEST_HEADER', 'TAINTED_AI_PROMPT', 'AI_AGENT_UNGATED_TOOL',
       'EXPRESSION_SANDBOX_ESCAPE', 'EXPRESSION_ENV_EXPOSURE', 'AGENT_EGRESS_UNRESTRICTED', 'UNAUTHENTICATED_TRIGGER_TO_SINK',
+      'SSRF_INTERNAL_TARGET', 'AI_FROM_AI_INJECTION', 'MCP_SECURITY_RISK',
     ];
-    expect(Object.keys(RULE_PROSE_V3)).toHaveLength(21);
+    expect(Object.keys(RULE_PROSE_V3)).toHaveLength(24);
     for (const id of expectedIds) {
       const prose = getRuleProseV3(id);
       expect(prose.ruleId).toBe(id);

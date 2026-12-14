@@ -202,7 +202,7 @@ describe('C02 flow-witness scanner integration', () => {
   it('pins the measured shared boundary for the actual reviewed Webhook/command producer', () => {
     const measured = measureFlowScan(reviewedCommandFlow);
     expect(measured.result.analysis.status).toBe('COMPLETE');
-    expect(measured.used).toBe(53_536);
+    expect(measured.used).toBe(53_551);
     expect(measured.events.every((event) => event.accepted)).toBe(true);
     expect([...new Set(measured.events.map((event) => event.phase))].sort())
       .toEqual(['DERIVATION', 'MODEL', 'PUBLICATION', 'RUNNER']);
@@ -217,7 +217,7 @@ describe('C02 flow-witness scanner integration', () => {
     expect(measured.result).toEqual(unobserved.result);
     expect(Object.fromEntries(['MODEL', 'RUNNER', 'DERIVATION', 'PUBLICATION'].map((phase) =>
       [phase, measured.events.filter((event) => event.phase === phase).reduce((sum, event) => sum + event.units, 0)])))
-      .toEqual({ MODEL: 113, RUNNER: 27_234, DERIVATION: 10_531, PUBLICATION: 15_658 });
+      .toEqual({ MODEL: 128, RUNNER: 27_234, DERIVATION: 10_531, PUBLICATION: 15_658 });
     const exact = measureFlowScan(reviewedCommandFlow, measured.used);
     expect(exact.used).toBe(measured.used);
     expect(exact.result.analysis.status).toBe('COMPLETE');

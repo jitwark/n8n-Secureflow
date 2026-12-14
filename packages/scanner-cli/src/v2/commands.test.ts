@@ -9,12 +9,12 @@ import {
 } from './commands';
 
 describe('v2 non-scan commands', () => {
-  it('emits a closed, ordered rules document covering all 21 v0.3 rules', () => {
+  it('emits a closed, ordered rules document covering all 24 admitted rules', () => {
     const first = rulesDocumentV2();
     const second = rulesDocumentV2();
     expect(first).toEqual(second);
     expect(first.schemaVersion).toBe('n8n-scan-rules-v2');
-    expect(first.rules).toHaveLength(21);
+    expect(first.rules).toHaveLength(24);
     expect(first.rules.map(({ ruleId }) => ruleId)).toEqual([
       'N8N_EXECUTE_COMMAND', 'N8N_CODE_NODE', 'RAW_AUTH_HEADER', 'RAW_SECRET_INDICATOR',
       'UNAPPROVED_DOMAIN', 'UNKNOWN_NODE_PACKAGE', 'WEBHOOK_EXPOSURE',
@@ -23,6 +23,7 @@ describe('v2 non-scan commands', () => {
       'TAINTED_CODE_INPUT', 'TAINTED_REQUEST_HEADER', 'TAINTED_AI_PROMPT',
       'AI_AGENT_UNGATED_TOOL', 'EXPRESSION_SANDBOX_ESCAPE', 'EXPRESSION_ENV_EXPOSURE',
       'AGENT_EGRESS_UNRESTRICTED', 'UNAUTHENTICATED_TRIGGER_TO_SINK',
+      'SSRF_INTERNAL_TARGET', 'AI_FROM_AI_INJECTION', 'MCP_SECURITY_RISK',
     ]);
     expect(first.rules.every((rule) => rule.effect === 'SCORING')).toBe(true);
     expect(Object.isFrozen(first) && Object.isFrozen(first.rules)).toBe(true);
@@ -31,8 +32,8 @@ describe('v2 non-scan commands', () => {
     expect(auth?.cweIds).toEqual(['CWE-522', 'CWE-798']);
     expect(Object.isFrozen(first.artifacts) && Object.isFrozen(first.artifacts.target) && Object.isFrozen(first.artifacts.target.communityPackages)).toBe(true);
   });
-  it('explains all 21 admitted rules and rejects unknown rules before output', () => {
-    for (const ruleId of ['N8N_EXECUTE_COMMAND', 'TAINTED_COMMAND', 'EXPRESSION_SANDBOX_ESCAPE', 'EXPRESSION_ENV_EXPOSURE', 'AGENT_EGRESS_UNRESTRICTED', 'UNAUTHENTICATED_TRIGGER_TO_SINK']) {
+  it('explains every admitted rule and rejects unknown rules before output', () => {
+    for (const ruleId of ['N8N_EXECUTE_COMMAND', 'TAINTED_COMMAND', 'EXPRESSION_SANDBOX_ESCAPE', 'EXPRESSION_ENV_EXPOSURE', 'AGENT_EGRESS_UNRESTRICTED', 'UNAUTHENTICATED_TRIGGER_TO_SINK', 'SSRF_INTERNAL_TARGET', 'AI_FROM_AI_INJECTION', 'MCP_SECURITY_RISK']) {
       const result = explainDocumentV2(ruleId);
       expect(result.ok).toBe(true);
       if (result.ok) {
@@ -59,7 +60,7 @@ describe('v2 non-scan commands', () => {
 
   it('emits version and valid configuration metadata without reading source content', () => {
     expect(versionDocumentV2()).toMatchObject({
-      schemaVersion: 'n8n-scan-version-v2', name: 'n8n-scan', cliVersion: '0.3.1',
+      schemaVersion: 'n8n-scan-version-v2', name: 'n8n-scan', cliVersion: '0.4.0',
       configSchema: 'n8n-scan-config-v2', mode: 'offline',
     });
     const valid = validateConfigDocumentV2({ schemaVersion: 'n8n-scan-config-v2' });

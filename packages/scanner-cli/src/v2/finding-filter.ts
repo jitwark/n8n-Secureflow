@@ -7,6 +7,7 @@ import type { ScanConfidenceV2, ScanSeverityV2 } from './contracts';
 import type { ExitCodeV2 } from './exit-reducer';
 import { isAdmittedRelativePath } from './path-admission';
 import { recomputeAssessmentFromFindingsV2 } from '@hub/scanner-core/result-v2/scoring';
+import { shouldScorePotentialV2 } from '@hub/scanner-core/policy/profile-severity-overlay';
 
 const MAX_BASELINE_BYTES = 10_485_760;
 const SEVERITY_RANK: Readonly<Record<ScanSeverityV2, number>> = Object.freeze({
@@ -133,9 +134,10 @@ function recomputeAssessment(
   prior: ScannerResultV2['assessment'],
   findings: readonly FindingV2[],
   complexity: ScannerResultV2['workflow']['complexity'],
+  scorePotential: boolean,
 ): ScannerResultV2['assessment'] {
   if (prior === null) return null;
-  return Object.freeze({ ...recomputeAssessmentFromFindingsV2(findings, complexity), scoringPolicyVersion: prior.scoringPolicyVersion });
+  return Object.freeze({ ...recomputeAssessmentFromFindingsV2(findings, complexity, { scorePotential }), scoringPolicyVersion: prior.scoringPolicyVersion });
 }
 
 /** Filters findings by severity/confidence/baseline while preserving contract-valid assessments. */
@@ -164,10 +166,13 @@ export function filterBatchResultV2(batch: BatchResultV2, options: FindingFilter
     }
     if (kept.length === result.findings.length) return item;
     changed = true;
+    // Re-filtering must score the way the original run scored, so the profile travels with the
+    // result rather than being re-specified by the caller.
+    const scorePotential = shouldScorePotentialV2(result.profile.id, result.profile.version);
     const nextResult: ScannerResultV2 = Object.freeze({
       ...result,
       findings: Object.freeze(kept) as FindingV2[],
-      assessment: recomputeAssessment(result.assessment, kept, result.workflow.complexity),
+      assessment: recomputeAssessment(result.assessment, kept, result.workflow.complexity, scorePotential),
     });
     return Object.freeze({
       ...item,

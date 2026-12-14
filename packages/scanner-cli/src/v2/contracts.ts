@@ -32,10 +32,10 @@ export type ScanConfigV2 = Readonly<{
 }>;
 
 export const ADMITTED_PROFILE_V2 = Object.freeze({ id: 'beta-default', version: '2.0.0', digest: '3ca5d69db2554383e22c44afe507cc98e381ea58a7e42aaac0ee8f7497fb4f44' } as const);
-export const DEFAULT_PROFILE_V3 = Object.freeze({ id: 'standard', version: '3.0.0', digest: '92125186a718e17fe1d0d43def179c1d3c0f198214426c8c7718879bcdd20055' } as const);
+export const DEFAULT_PROFILE_V3 = Object.freeze({ id: 'standard', version: '3.0.0', digest: 'a640f775dc04309f1f986870ae0f78f4dcbadc6972b3cfb4783baa7268d92985' } as const);
 export const ADMITTED_PROFILES_V2: readonly AdmittedProfileEntryV2[] = Object.freeze([
   DEFAULT_PROFILE_V3,
-  Object.freeze({ id: 'strict', version: '3.0.0', digest: '23d6676bc0f6f5bf3c7586fb8bfd1cea663fdb4cbf4e3daa15b563b101b6941f' } as const),
+  Object.freeze({ id: 'strict', version: '3.0.0', digest: '73c22a9be0cd4ef5023986ef04e1fe324487b7d18b2e0dddf670de8b3a0bd694' } as const),
   ADMITTED_PROFILE_V2,
   Object.freeze({ id: 'beta-hardened', version: '2.0.0', digest: 'c3f2f8b367f78f4e1e23df77226f6e286c05d5744552d8513e4de25239f8cf71' } as const),
 ]);
@@ -70,7 +70,7 @@ export function isAdmittedProfileSpecifierV2(value: unknown): value is string {
 }
 export const BUILTIN_AUTHORITIES_V2 = Object.freeze({
   profile: ADMITTED_PROFILE_V2,
-  rules: Object.freeze({ id: 'scanner-core-builtins', version: '2.0.0', digest: 'df7c57192734523f69728a3639a12a0bc04e5cc7382fa3c3407a0e1715eb9c2c', signatureStatus: 'VERIFIED' as const }),
+  rules: Object.freeze({ id: 'scanner-core-builtins', version: '2.0.0', digest: '7dc28b61328ae13dd569f519bb2be157dc4a5de8278b973aeb6ef1de23d61e1a', signatureStatus: 'VERIFIED' as const }),
   semantics: Object.freeze({ id: 'scanner-core-builtins', version: '2.2.0', digest: '58419339dcf99ed398d2955282662e6f6d37208f62393cafb56818d4a38182d7' }),
   limits: Object.freeze({ schemaVersion: 'scanner-limits-v2' as const, digest: 'fca787753ca88f71cf0d174427f4ac730a7aef1c823aaf73aa1ea72af92b4077' }),
 });
@@ -97,7 +97,7 @@ export const BUILTIN_SCOPED_SEMANTICS_AUTHORITY_V2 = Object.freeze({
  * ruleset, and semantics authorities, so a re-pin moves every surface together instead of
  * leaving a frozen literal behind on one of them.
  */
-export const CLI_VERSION_V2 = '0.3.1' as const;
+export const CLI_VERSION_V2 = '0.4.0' as const;
 export type CliToolIdentityV2 = Readonly<{ name: 'n8n-scan'; version: string; buildDigest: string }>;
 export const CLI_TOOL_V2: CliToolIdentityV2 = Object.freeze({
   name: 'n8n-scan',

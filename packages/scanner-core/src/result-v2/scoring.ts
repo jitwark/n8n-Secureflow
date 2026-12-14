@@ -5,6 +5,12 @@ import { canonicalSubjectIdentity } from './identities';
 import type { WorkflowComplexity } from '../workflow-insights';
 
 export type AssessmentV2 = NonNullable<ScannerResultV2['assessment']>;
+/**
+ * `scorePotential` is the only profile-dependent knob in the risk model. Default `false` keeps
+ * every existing caller byte-identical; `strict@3.0.0` passes `true` so a recovered-parse
+ * (`conclusion: 'POTENTIAL'`) finding contributes to the score instead of only being reported.
+ */
+export type ScoringOptionsV2 = Readonly<{ scorePotential?: boolean }>;
 type PlainRecord = Record<string, unknown>;
 type PreparedFinding = { finding: FindingV2; subjectKey: string };
 type RuleTotal = { base: number; total: number };
@@ -19,9 +25,10 @@ const WEIGHT: Record<(typeof SEVERITIES)[number], number> = { CRITICAL: 55, HIGH
 const SEVERITY_FLOOR: Record<(typeof SEVERITIES)[number], number> = { CRITICAL: 80, HIGH: 55, MEDIUM: 25, LOW: 0, INFO: 0 };
 const COMPLEXITY_WEIGHT: Record<WorkflowComplexity, number> = { LOW: 0, MEDIUM: 10, HIGH: 20 };
 
-export function scoreFindingsV2(findings: readonly FindingV2[], complexity: WorkflowComplexity): AssessmentV2 {
+export function scoreFindingsV2(findings: readonly FindingV2[], complexity: WorkflowComplexity, options?: ScoringOptionsV2): AssessmentV2 {
   try {
     if (!COMPLEXITIES.includes(complexity as (typeof COMPLEXITIES)[number])) throw new TypeError('Invalid workflow complexity');
+    const scorePotential = readOptions(options);
     const prepared = dense(findings).map((value, index) => readFinding(value, index));
     const seen = new Set<string>();
     for (const { finding } of prepared) { if (seen.has(finding.findingId)) throw new TypeError('Duplicate finding ID'); seen.add(finding.findingId); }
@@ -35,7 +42,8 @@ export function scoreFindingsV2(findings: readonly FindingV2[], complexity: Work
     for (const { finding } of prepared) {
       if (finding.effect === 'REPORT_ONLY') excludedReportOnlyFindingIds.push(finding.findingId);
       else if (finding.applicability === 'NOT_APPLICABLE') excludedNotApplicableFindingIds.push(finding.findingId);
-      else if (finding.applicability === 'UNKNOWN' || finding.conclusion === 'POTENTIAL' || finding.conclusion === 'UNKNOWN') excludedUncertainFindingIds.push(finding.findingId);
+      else if (finding.applicability === 'UNKNOWN' || finding.conclusion === 'UNKNOWN'
+        || (finding.conclusion === 'POTENTIAL' && !scorePotential)) excludedUncertainFindingIds.push(finding.findingId);
       else {
         basisFindingIds.push(finding.findingId);
         floor = Math.max(floor, SEVERITY_FLOOR[finding.severity]);
@@ -66,8 +74,21 @@ export function scoreFindingsV2(findings: readonly FindingV2[], complexity: Work
 export function recomputeAssessmentFromFindingsV2(
   findings: readonly FindingV2[],
   complexity: WorkflowComplexity,
+  options?: ScoringOptionsV2,
 ): AssessmentV2 {
-  return scoreFindingsV2(findings, complexity);
+  return scoreFindingsV2(findings, complexity, options);
+}
+
+/** Reads the only option this module accepts, and refuses a non-boolean rather than coercing it. */
+function readOptions(options: ScoringOptionsV2 | undefined): boolean {
+  if (options === undefined || options === null) return false;
+  if (typeof options !== 'object') throw new TypeError('Invalid scoring options');
+  const descriptor = Object.getOwnPropertyDescriptor(options, 'scorePotential');
+  if (descriptor === undefined) return false;
+  if (!('value' in descriptor)) throw new TypeError('Invalid scoring options');
+  if (descriptor.value === undefined) return false;
+  if (typeof descriptor.value !== 'boolean') throw new TypeError('Invalid scoring options');
+  return descriptor.value;
 }
 
 function readFinding(value: unknown, index: number): PreparedFinding {

@@ -18,7 +18,8 @@ import {
 } from './candidate-preflight';
 import { createSafeFactAdmissionSnapshotV2, isScannerAdmissionSnapshotV2 } from '../admission/snapshot';
 import { betaHardenedRuleCatalog } from '../policy/rule-catalog';
-import { PROFILE_MANIFEST_REGISTRY_V2 } from './profile-manifest';
+import { BETA_DEFAULT_PROFILE_MANIFEST, PROFILE_MANIFEST_REGISTRY_V2 } from './profile-manifest';
+import { resolveProfileRuleSeverityV2 } from '../policy/profile-severity-overlay';
 import { SAFE_FACT_AUTHORITY_DIGEST_V2, SAFE_FACT_EVIDENCE_MAPPINGS_V2, SAFE_FACT_REGISTRY_V2, TAINTED_RULE_SINK_CLASSES_V1, type SafeFactEvidenceMappingV2, type SafeFactRegistryV2, type SafeFactSchemaV2, type SafePropertyTypeV2 } from '../facts/safe-fact-registry';
 import type { AdmittedRuleV2, CapabilityCandidateV2, CapabilitySpecV2, FindingCandidateV2, SafeFactV2, SubjectV2, TraceV2 } from './scheduler';
 
@@ -80,8 +81,8 @@ export const RULE_PACK_DIGEST_V2 = digest(['secureflow-rule-pack-v2', '2.0.0', S
 function sameRule(left: RuleAuthorityV2, right: RuleAuthorityV2): boolean {
   return canonicalizeJson(left) === canonicalizeJson(right);
 }
-function normalizeRule(key: unknown, raw: unknown, limits: ScannerLimitsV2, capabilityVersion: string): AdmittedRuleV2 { if (typeof key !== 'string') return fail('UNSAFE_INPUT'); const expected = ruleAuthorities.get(key); if (!expected) return fail('MALFORMED_CANDIDATE'); const value = ownRecord(raw, ['ruleId', 'revision', 'capabilityId', 'effect', 'severity', 'confidence', 'evidenceSchemaId', 'remediationId', 'cweIds', 'owaspAgenticIds', 'packDigest'], 'MALFORMED_CANDIDATE'); const effect = enumValue(value.effect, ['SCORING', 'REPORT_ONLY']); const severity = enumValue(value.severity, ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO']); const confidence = enumValue(value.confidence, ['HIGH', 'MEDIUM', 'LOW']); const list = (input: unknown): readonly string[] => Object.freeze(readBoundedArray(input, Math.min(4_096, limits.maxMembersAndElements)).map((item) => fieldText(item, 'registry'))); const actual: AdmittedRuleV2 = Object.freeze({ ruleId: fieldText(value.ruleId, 'ruleId'), revision: fieldText(value.revision, 'revision'), capabilityId: fieldText(value.capabilityId, 'capabilityId'), effect, severity, confidence, evidenceSchemaId: fieldText(value.evidenceSchemaId, 'evidenceSchemaId'), remediationId: fieldText(value.remediationId, 'remediationId'), cweIds: list(value.cweIds), owaspAgenticIds: list(value.owaspAgenticIds), packDigest: id(value.packDigest) }); const { packDigest, ...metadata } = actual; const expectedEffect: AdmittedRuleV2['effect'] = expected.capabilityId === 'structural-policies' || capabilityVersion === '3.0.0' ? 'SCORING' : 'REPORT_ONLY'; if (actual.ruleId !== key || packDigest !== RULE_PACK_DIGEST_V2 || !sameRule(metadata, { ...expected, effect: expectedEffect })) return fail('MALFORMED_CANDIDATE'); return actual; }
-function ruleRegistry(input: unknown, limits: ScannerLimitsV2, required: ReadonlySet<string>, capabilityVersion: string): RuleRegistryV2 {
+function normalizeRule(key: unknown, raw: unknown, limits: ScannerLimitsV2, capabilityVersion: string, profileId: string): AdmittedRuleV2 { if (typeof key !== 'string') return fail('UNSAFE_INPUT'); const expected = ruleAuthorities.get(key); if (!expected) return fail('MALFORMED_CANDIDATE'); const value = ownRecord(raw, ['ruleId', 'revision', 'capabilityId', 'effect', 'severity', 'confidence', 'evidenceSchemaId', 'remediationId', 'cweIds', 'owaspAgenticIds', 'packDigest'], 'MALFORMED_CANDIDATE'); const effect = enumValue(value.effect, ['SCORING', 'REPORT_ONLY']); const severity = enumValue(value.severity, ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO']); const confidence = enumValue(value.confidence, ['HIGH', 'MEDIUM', 'LOW']); const list = (input: unknown): readonly string[] => Object.freeze(readBoundedArray(input, Math.min(4_096, limits.maxMembersAndElements)).map((item) => fieldText(item, 'registry'))); const actual: AdmittedRuleV2 = Object.freeze({ ruleId: fieldText(value.ruleId, 'ruleId'), revision: fieldText(value.revision, 'revision'), capabilityId: fieldText(value.capabilityId, 'capabilityId'), effect, severity, confidence, evidenceSchemaId: fieldText(value.evidenceSchemaId, 'evidenceSchemaId'), remediationId: fieldText(value.remediationId, 'remediationId'), cweIds: list(value.cweIds), owaspAgenticIds: list(value.owaspAgenticIds), packDigest: id(value.packDigest) }); const { packDigest, ...metadata } = actual; const expectedEffect: AdmittedRuleV2['effect'] = expected.capabilityId === 'structural-policies' || capabilityVersion === '3.0.0' ? 'SCORING' : 'REPORT_ONLY'; const expectedSeverity = resolveProfileRuleSeverityV2(profileId, capabilityVersion, expected.ruleId, expected.severity); if (actual.ruleId !== key || packDigest !== RULE_PACK_DIGEST_V2 || !sameRule(metadata, { ...expected, effect: expectedEffect, severity: expectedSeverity })) return fail('MALFORMED_CANDIDATE'); return actual; }
+function ruleRegistry(input: unknown, limits: ScannerLimitsV2, required: ReadonlySet<string>, capabilityVersion: string, profileId: string): RuleRegistryV2 {
   try {
     if (input === null || typeof input !== 'object') return fail('UNSAFE_INPUT');
     const sizeDescriptor = Object.getOwnPropertyDescriptor(Map.prototype, 'size');
@@ -98,7 +99,7 @@ function ruleRegistry(input: unknown, limits: ScannerLimitsV2, required: Readonl
     for (let index = 0; index < (size as number); index += 1) {
       const next = entries.next(); if (next.done) return fail('UNSAFE_INPUT'); const [key, raw] = next.value;
       if (typeof key !== 'string') return fail('UNSAFE_INPUT');
-      snapshot.set(key, normalizeRule(key, raw, limits, capabilityVersion));
+      snapshot.set(key, normalizeRule(key, raw, limits, capabilityVersion, profileId));
     }
     if (snapshot.size !== required.size || [...required].some((ruleId) => !snapshot.has(ruleId))) return fail('MALFORMED_CANDIDATE');
     return Object.freeze(snapshot) as RuleRegistryV2;
@@ -116,7 +117,8 @@ function projection(capability: { id: string; dependsOn: readonly string[] }, sc
   if (capability.id === 'javascript-security') return depends('source-normalization') && schema.kind === 'code.indicator.v2' && schema.ownerCapabilityId === 'expression-security' && fact.properties.language === 'JAVASCRIPT';
   if (capability.id === 'python-security') return depends('source-normalization') && schema.kind === 'code.indicator.v2' && schema.ownerCapabilityId === 'expression-security' && fact.properties.language === 'PYTHON';
   if (capability.id === 'taint-integrity' || capability.id === 'taint-confidentiality') return depends('graph-semantics') && ((isFieldFlowFactKindV1(schema.kind) && schema.ownerCapabilityId === 'graph-semantics') || (schema.kind === 'dataflow.summary.v2' && schema.ownerCapabilityId === 'graph-semantics' && fact.properties.flowKind === 'TAINT_SINK'));
-  if (capability.id === 'agentic-control') return depends('graph-semantics') && ((schema.kind === 'node.capability.v2' && schema.ownerCapabilityId === 'structural-policies' && stringListContains(fact.properties.capabilities, 'AI_AGENT')) || (schema.kind === 'dataflow.summary.v2' && schema.ownerCapabilityId === 'graph-semantics' && fact.properties.flowKind === 'AGENT_INFLUENCE' && fact.properties.humanGatePresent === false && fact.properties.humanGateDominates === false));
+  if (capability.id === 'agentic-control') return depends('graph-semantics') && ((schema.kind === 'node.capability.v2' && schema.ownerCapabilityId === 'structural-policies' && stringListContains(fact.properties.capabilities, 'AI_AGENT')) || (schema.kind === 'dataflow.summary.v2' && schema.ownerCapabilityId === 'graph-semantics' && fact.properties.flowKind === 'AGENT_INFLUENCE' && fact.properties.humanGatePresent === false && fact.properties.humanGateDominates === false) || (depends('structural-policies') && schema.kind === 'ingress.v2' && schema.ownerCapabilityId === 'structural-policies'));
+  if (capability.id === 'graph-semantics') return depends('structural-policies') && schema.kind === 'destination.v2' && schema.ownerCapabilityId === 'structural-policies';
   return false;
 }
 function factLimit(kind: string, limits: ScannerLimitsV2): number { if (kind.startsWith('workflow.') || kind === 'destination.coverage.v1' || kind === 'dataflow.coverage.v1' || kind === 'advisory.evaluation.v1') return 1; if (kind === 'advisory.package-coverage.v1') return limits.maxMembersAndElements; if (kind === 'advisory.applicability.v3') return limits.maxFindings; if (kind === 'integration.v1' || kind === 'node.capability.v2' || kind === 'ingress.v2') return limits.maxNodes; if (kind === 'node.configuration.v2') return Math.min(limits.maxMembersAndElements, limits.maxFindings); if (kind === 'destination.v2' || kind === 'destination.v3') return limits.maxMembersAndElements; return limits.maxFindings; }
@@ -207,7 +209,7 @@ function readDiagnostics(input: readonly unknown[], capabilityId: string, requir
   }
   return output.sort(compareDiagnostics);
 }
-export function validateCapabilityCandidate(candidate: unknown, capability: CapabilitySpecV2, registries: CandidateRegistriesV2, limits: ScannerLimitsV2, eligibleUnits: number): CapabilityCandidateValidationResultV2 {
+export function validateCapabilityCandidate(candidate: unknown, capability: CapabilitySpecV2, registries: CandidateRegistriesV2, limits: ScannerLimitsV2, eligibleUnits: number, profileId?: string): CapabilityCandidateValidationResultV2 {
   let safeCounters: CandidateCountersV2 = { seen: 0, analyzed: 0, skipped: 0, omitted: 0 };
   if (!isScannerAdmissionSnapshotV2<CapabilityCandidateV2>(candidate)) return rejected('UNSAFE_INPUT', safeCounters);
   try {
@@ -217,7 +219,7 @@ export function validateCapabilityCandidate(candidate: unknown, capability: Capa
     preflightCandidate(value, safeLimits, budget);
     const capabilityViewValue = capabilityView(capability, safeLimits), registryValue = ownRecord(registries, ['facts', 'rules'], 'MALFORMED_CANDIDATE');
     const schemas = snapshotRegistry(registryValue.facts), admittedFacts = readFacts(value.facts, schemas, safeLimits, budget);
-    const rules = ruleRegistry(registryValue.rules, safeLimits, capabilityViewValue.ruleIds, capabilityViewValue.version);
+    const rules = ruleRegistry(registryValue.rules, safeLimits, capabilityViewValue.ruleIds, capabilityViewValue.version, profileId ?? BETA_DEFAULT_PROFILE_MANIFEST.id);
     const factMap = new Map(admittedFacts.facts.map((fact) => [fact.factId, fact])), admittedTraces = readTraces(value.traces, safeLimits, budget);
     const findings = readFindings(value.findings, capabilityViewValue, rules, factMap, admittedFacts.recovered, safeLimits, budget);
     for (let index = 0; index < findings.length; index += 1) {

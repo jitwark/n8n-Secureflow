@@ -44,6 +44,10 @@ export const RULE_EVIDENCE_V2: Readonly<Record<string, readonly string[]>> = Obj
     'humanGatePresent',
     'humanGateDominates',
   ]),
+  // v0.4.1. The evidence keys the collectors publish on the finding itself, in report order.
+  SSRF_INTERNAL_TARGET: Object.freeze(['parameterPath', 'targetClass', 'hostname', 'approved', 'scheme']),
+  AI_FROM_AI_INJECTION: Object.freeze(['parameterPath', 'sinkKind', 'expression']),
+  MCP_SECURITY_RISK: Object.freeze(['riskKind', 'parameterPath', 'authentication']),
 });
 
 /**

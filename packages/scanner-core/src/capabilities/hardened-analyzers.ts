@@ -1,4 +1,7 @@
 import { analyzeAiAgentEgress, analyzeAiCapabilities } from '../analyzers/ai/ai-capability-analysis';
+import { analyzeFromAiInjection } from '../analyzers/ai/from-ai-injection';
+import { analyzeMcpSecurity } from '../analyzers/ai/mcp-security';
+import { analyzeSsrfInternalTargets } from '../analyzers/destinations/ssrf-internal-target';
 import { analyzeWorkflowJavaScript } from '../analyzers/code/javascript-analysis';
 import { analyzeWorkflowPython } from '../analyzers/code/python-analysis';
 import { evaluateExpressionSecurity } from '../analyzers/expression/expression-security';
@@ -131,9 +134,13 @@ export function graphSemanticsCandidate(context: AnalyzerContextV2, capability: 
   const traces: TraceV2[] = [];
   if (taint.status === 'LIMITED') diagnostics.push(limitedDiagnostic(capability));
   if (triggerSink.limitExceeded) diagnostics.push(createDiagnostic('GRAPH_ANALYSIS_DEGRADED', capability.id, capability.required));
-  for (let index = 0; index < triggerSink.findings.length; index += 1) {
-    const finding = triggerSink.findings[index]!;
-    const witness = triggerSink.witnesses[index];
+  const v3 = isV3Profile(capability, options);
+  // The internal-target rule belongs to graph semantics: it classifies a statically resolved
+  // destination, which is the same evidence family as the trigger-to-sink reachability claim.
+  const reportable = v3 ? [...triggerSink.findings, ...analyzeSsrfInternalTargets(workflow, options.approvedDomains)] : triggerSink.findings;
+  for (let index = 0; index < reportable.length; index += 1) {
+    const finding = reportable[index]!;
+    const witness = index < triggerSink.findings.length ? triggerSink.witnesses[index] : undefined;
     const node = (witness ? hydrated.workflow.nodes[witness.sinkNodeIndex] : undefined)
       ?? findNode(hydrated.workflow.nodes, finding.location.nodeId, finding.location.nodeName);
     if (!node) { diagnostics.push(unknownRuleDiagnostic(capability)); continue; }
@@ -202,7 +209,8 @@ export function agenticCandidate(context: AnalyzerContextV2, capability: Profile
   const extra = taint.status === 'LIMITED' ? [...taintAdapted, limitedDiagnostic(capability)] : taintAdapted;
   const extraOmitted = taintOmitted + (taint.status === 'LIMITED' ? 1 : 0);
   return findingsCandidate(
-    [...ai.findings, ...egressFindings],
+    // The two v0.4.1 agentic rules are owned by this capability and run only for a 3.0.0 profile.
+    [...ai.findings, ...egressFindings, ...(isV3Profile(capability, options) ? [...analyzeFromAiInjection(workflow), ...analyzeMcpSecurity(workflow)] : [])],
     ai.diagnostics,
     hydrated, capability, workflow.nodes.length,
     extra, extraOmitted,

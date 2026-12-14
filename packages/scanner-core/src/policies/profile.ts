@@ -1,7 +1,7 @@
 import type { ScanPolicy } from '../policy/policy';
 import {
   betaDefaultRuleCatalog,
-  betaHardenedRuleCatalog,
+  betaHardenedV2RuleCatalog,
   type RuleCatalogEntry,
 } from '../policy/rule-catalog';
 import { createBetaDefaultCapabilityRegistry } from '../capabilities/beta-default';
@@ -57,7 +57,7 @@ registry['beta-hardened'] = Object.freeze({
   includesJavaScriptAnalysis: true,
   includesPythonAnalysis: true,
   includesTaintAnalysis: true,
-  ruleCatalog: betaHardenedRuleCatalog,
+  ruleCatalog: betaHardenedV2RuleCatalog,
   capabilityManifest: null,
   createCapabilityRegistry: null,
 });

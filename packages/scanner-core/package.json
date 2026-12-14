@@ -22,6 +22,10 @@
       "types": "./src/v2/index.ts",
       "import": "./src/v2/index.ts"
     },
+    "./v2/inline-suppressions": {
+      "types": "./src/v2/inline-suppressions.ts",
+      "import": "./src/v2/inline-suppressions.ts"
+    },
     "./canonical-json": {
       "types": "./src/canonical-json.ts",
       "import": "./src/canonical-json.ts"

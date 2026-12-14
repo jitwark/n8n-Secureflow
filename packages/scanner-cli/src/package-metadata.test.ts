@@ -7,8 +7,8 @@ const packageJson = JSON.parse(readFileSync(fileURLToPath(new URL('../package.js
 describe('published sfscanner metadata', () => {
   it('exposes the requested package identity and binaries', () => {
     expect(packageJson.name).toBe('sfscanner');
-    expect(packageJson.version).toBe('0.3.1');
-    expect(packageJson.description).toBe('Deterministic offline security & dataflow scanner for n8n workflows (CLI, MCP, GitHub Action)');
+    expect(packageJson.version).toBe('0.4.0');
+    expect(packageJson.description).toBe('Offline, deterministic security & taint scanner for n8n workflows — 24 rules, SSRF/MCP/AI guardrails, SARIF 2.1.0, CLI & MCP server');
     expect(packageJson.engines).toEqual({ node: '>=20.0.0' });
     expect(packageJson.private).toBe(false);
     // The manifest keeps the bin targets as its author wrote them (no `./` prefix); npm normalizes the

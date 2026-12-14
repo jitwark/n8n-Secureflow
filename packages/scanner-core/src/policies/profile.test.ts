@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BETA_DEFAULT_PROFILE_MANIFEST } from '../capabilities/profile-manifest';
-import { betaDefaultRuleCatalog, betaHardenedRuleCatalog } from '../policy/rule-catalog';
+import { betaDefaultRuleCatalog, betaHardenedV2RuleCatalog } from '../policy/rule-catalog';
 import { resolvePolicyProfile } from './profile';
 
 describe('package-local policy profiles', () => {
@@ -35,8 +35,11 @@ describe('package-local policy profiles', () => {
       includesJavaScriptAnalysis: true,
       includesPythonAnalysis: true,
       includesTaintAnalysis: true,
-      ruleCatalog: betaHardenedRuleCatalog,
+      // A 2.0.0 profile exposes the catalogue minus the 3.0.0-gated rules, so the legacy layer and
+      // the v2 manifest agree on the version gate.
+      ruleCatalog: betaHardenedV2RuleCatalog,
     });
+    if (result.ok) expect(result.ruleCatalog).toHaveLength(21);
     if (result.ok) expect(result.ruleCatalog).not.toBe(betaDefaultRuleCatalog);
   });
 
